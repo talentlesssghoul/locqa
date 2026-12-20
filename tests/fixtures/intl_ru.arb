@@ -1,0 +1,110 @@
+{
+  "@@locale": "ru",
+  "garage_rent_button": "Арендовать",
+  "@garage_rent_button": {
+    "description": "Кнопка аренды гаража"
+  },
+  "menu_settings_title": "Настройки",
+  "shop_buy_button": "Купить",
+  "family_invite_text": "Пригласить в семью",
+  "family_leave_text": "Покинуть семью",
+  "faction_join_text": "Вступить во фракцию",
+  "faction_title": "Фракция",
+  "faction_menu_title": "Фракция",
+  "faction_list_title": "Фракция",
+  "welcome_message": "Добро пожаловать, {name}!",
+  "@welcome_message": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "gift_received": "{name} отправил вам подарок",
+  "@gift_received": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "daily_gift_title": "Ежедневный подарок",
+  "gift_box_title": "Подарок",
+  "gift_open_text": "Открыть подарок",
+  "gift_taken_text": "Подарок получен",
+  "items_count": "{count, plural, =0{Нет предметов} one{{count} предмет} few{{count} предмета} many{{count} предметов} other{{count} предмета}}",
+  "@items_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "coins_count": "{count, plural, one{{count} монета} few{{count} монеты} many{{count} монет} other{{count} монеты}}",
+  "@coins_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cars_count": "{count, plural, one{{count} машина} few{{count} машины} many{{count} машин} other{{count} машины}}",
+  "@cars_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "balance_text": "Баланс: {amount} Grand Coins",
+  "@balance_text": {
+    "placeholders": {
+      "amount": {
+        "type": "int"
+      }
+    }
+  },
+  "server_name": "Grand Mobile",
+  "error_connection": "Не удалось подключиться к серверу. Проверьте интернет.",
+  "car_sell_confirm": "Вы уверены, что хотите продать машину?",
+  "business_income": "Доход бизнеса",
+  "house_buy_success": "Вы купили дом",
+  "message_to_player": "Отправить сообщение игроку {name}",
+  "@message_to_player": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mute_text": "Вы получили мут на {minutes} минут",
+  "@mute_text": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "quest_complete": "Задание выполнено",
+  "job_taxi_title": "Таксист",
+  "phone_contacts": "Контакты",
+  "level_reached": "Вы достигли уровня {level}",
+  "@level_reached": {
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "chat_cp1251_text": "Новое сообщение в чате",
+  "daily_reward": "Ежедневная награда",
+  "auth_error": "Ошибка авторизации",
+  "ad_watch_text": "Посмотрите рекламу и получите бензин",
+  "look_button": "Посмотреть",
+  "look_hint": "Посмотрите сюда",
+  "look_visible": "Видно",
+  "accessories_type_other": "РАЗНОЕ",
+  "predictions_win": "Победа",
+  "event_logo": "ЛЕТНИЙ РАЗГОН",
+  "look_view": "Вид сбоку"
+}

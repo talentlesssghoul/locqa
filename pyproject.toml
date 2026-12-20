@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "locqa"
+version = "0.1.0"
+description = "Quality checks for Flutter ARB localization files, tuned for Kazakh"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+api = ["anthropic"]
+
+[project.scripts]
+locqa = "locqa.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/locqa"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,16 @@
+# Grand Mobile data and anything derived from it must not be published
+data/
+out/
+report*.json
+report*.html
+*_fixed.arb
+
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.DS_Store
+.dart_tool/
+dart/pubspec.lock
+.locqa-cache/
+.claude/

@@ -1,0 +1,21 @@
+# .github/workflows/locqa.yml в репозитории игры: проверка на каждый PR, который меняет ARB.
+name: Локализация
+on:
+  pull_request:
+    paths: ["lib/l10n/**.arb", "l10n/glossary.csv"]
+jobs:
+  locqa:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        lang: [kk, uz]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: talentlesssghoul/locqa@v1
+        with:
+          source: lib/l10n/intl_ru.arb
+          target: lib/l10n/intl_${{ matrix.lang }}.arb
+          glossary: l10n/glossary.csv
+          # Снимок текущего долга: старые ошибки видны в отчёте, но падает сборка только на новых.
+          baseline: l10n/locqa-baseline-${{ matrix.lang }}.json
+          fail-on: high

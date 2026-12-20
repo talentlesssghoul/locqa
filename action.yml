@@ -1,0 +1,53 @@
+name: locqa
+description: Проверка качества локализации во Flutter ARB-файлах (с упором на казахский)
+inputs:
+  source:
+    description: Исходный ARB, например lib/l10n/intl_ru.arb
+    required: true
+  target:
+    description: Проверяемый ARB, например lib/l10n/intl_kk.arb
+    required: true
+  glossary:
+    description: glossary.csv с терминами (необязательно)
+    default: ""
+  baseline:
+    description: Прошлый report.json; его находки не валят сборку
+    default: ""
+  fail-on:
+    description: high, medium, low или never
+    default: high
+  min-confidence:
+    description: Порог уверенности находок
+    default: "0.5"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: pip install --quiet "$GITHUB_ACTION_PATH"
+    - shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+        TARGET: ${{ inputs.target }}
+        GLOSSARY: ${{ inputs.glossary }}
+        BASELINE: ${{ inputs.baseline }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIN_CONFIDENCE: ${{ inputs.min-confidence }}
+      run: |
+        args=(check --source "$SOURCE" --target "$TARGET" --out locqa-report.json
+              --summary-md locqa-summary.md --fail-on "$FAIL_ON" --min-confidence "$MIN_CONFIDENCE")
+        if [ -n "$GLOSSARY" ]; then args+=(--glossary "$GLOSSARY"); fi
+        if [ -n "$BASELINE" ]; then args+=(--baseline "$BASELINE"); fi
+        set +e
+        locqa "${args[@]}"
+        code=$?
+        set -e
+        cat locqa-summary.md >> "$GITHUB_STEP_SUMMARY"
+        exit $code
+    - if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: locqa-report
+        path: locqa-report.*
