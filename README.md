@@ -1,302 +1,82 @@
 # locqa
 
-Контроль качества локализации для Flutter-игр и приложений. Находит ошибки в ARB-файлах, объясняет,
-почему игрок их увидит, предлагает исправление и доводит его до релиза через проверку носителем языка.
-Сделан для казахского, работает с любой парой ARB.
+**Your game should greet Аян. One translation greets every player as "name".**
 
-Decentrathon 6.0, кейс 02 Grand Mobile «Qazaq Loc QA».
+Lose the braces around `{name}` and `flutter gen-l10n` still builds: without them the word is ordinary text. locqa reads your ARB files and catches this before release. It works on any pair of ARB files and has extra rules for Kazakh and Uzbek.
 
-## Зачем
+[Документация на русском](README.ru.md)
 
-В мобильной игре 5 500 строк на каждый язык, носителей казахского в команде мало, проверка ручная и
-редкая. Поэтому в релиз уходят строки на русском или узбекском, `{name}` превращается в буквальное
-«name», кнопки обрезаются, а машинный перевод путает «персонажей» с «символами». Стандартный
-`flutter gen-l10n` ничего из этого не замечает: строка без фигурных скобок для него просто текст.
+## Try it
 
-`locqa` закрывает весь цикл:
-
-```text
-ARB-файлы ──► правила ──► смысловая проверка ──► вторая модель ──► носитель ──► apply ──► flutter-check ──► CI
-             (секунды,     (любая LLM или          (перекрёстная     (страница   (точечная  (настоящий        (падает только
-              без сети)     переводчик)             проверка)         проверки)   правка)    gen-l10n)          на новых ошибках)
-```
-
-| Кому | Что получает |
-|---|---|
-| Разработчик | `locqa check` в CI: падает только на новых ошибках, старый долг виден в отчёте, но релиз не блокирует |
-| Менеджер локализации | HTML-отчёт: что сломано, почему, готовое исправление, фильтры по типу и серьёзности |
-| Носитель языка | страница проверки: очередь правок с контекстом экрана, diff, проверка плейсхолдеров на лету, горячие клавиши |
-| Переводчик или LLM | выгрузка строк с контекстом и терминологией файла и загрузка находок обратно; без привязки к вендору и без ключей API |
-| Команда Flutter | Dart-хелпер для казахских окончаний после имени игрока: `Арманға`, `Серікке`, `Player7-ге` |
-
-## Установка и запуск
-
-Нужен Python 3.10+. Для проверки сборки — Flutter SDK. Для смысловой проверки — ключ
-`ANTHROPIC_API_KEY`, установленный Claude Code или Codex. Правила работают без сети и без ключей.
+Python 3.10 or newer. The rules run offline and need no API key.
 
 ```bash
 git clone https://github.com/talentlesssghoul/locqa.git && cd locqa
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[api]"          # или uv venv && uv pip install -e ".[api,dev]"
+pip install -e .
+
+mkdir demo && cd demo
+echo '{"reward": "{name}, your reward!", "coins": "Coins: {count}"}' > en.arb
+echo '{"reward": "name, deine Belohnung!", "coins": "Münzen: {count}"}' > de.arb
+locqa check --source en.arb --target de.arb --out report.json --fail-on high
 ```
 
-Проверка файла правилами (секунды, без сети):
-
-```bash
-locqa check --source intl_ru.arb --target intl_kk.arb --glossary glossary.csv --out report.json
-```
-
-Со смысловой проверкой своим ключом: добавить `--llm anthropic`. Рядом с `report.json` появится
-`report.html`. Другие `*.arb` другого языка из папки целевого файла подхватываются сами: по ним
-видно, что в казахский файл попала узбекская или английская строка.
-
-Отчёт пересобирается из папки сдачи одной командой, без сети и ключей, и совпадает с исходным
-построчно (подробнее в разделе «Сдача и воспроизведение»):
-
-```bash
-locqa check --source intl_ru.arb --target intl_kk.arb --glossary glossary.csv \
-  --extra passes/ --ensemble --decisions decisions.json --out report.json
-```
-
-## Команды
-
-| Команда | Что делает |
-|---|---|
-| `locqa check` | правила проверки; `--extra` добавляет находки внешней проверки (файл или папка), `--decisions` учитывает решения носителя, `--baseline` делит находки на новые и известные, `--summary-md` пишет сводку для PR, `--fail-on high` даёт код выхода 1 для CI |
-| `locqa export` | пакеты строк для LLM или переводчика: экран, английский вариант, находки правил, устоявшаяся терминология файла (`terms.tsv`) |
-| `locqa review` | страница проверки правок для носителя: один HTML-файл, работает без сервера и без сети |
-| `locqa apply` | записывает принятые правки в ARB точечно: форматирование, повторяющиеся ключи и `@@comment` не трогаются; у каждой изменённой строки отметка `x-locqa` с пометкой о проверке человеком |
-| `locqa serve` | открывает страницу проверки и сохраняет каждое решение на диск (состояние, `decisions.json`, журнал) |
-| `locqa flutter-check` | собирает пару ARB настоящим `flutter gen-l10n` во временном проекте (`--keep папка` оставляет проект); имена ключей, которые gen-l10n не принимает, переименовывает в обоих файлах и сообщает о них |
-| `locqa translit` | переводит казахский ARB в латиницу по алфавиту 2021 года и показывает строки, которые от этого стали заметно длиннее |
-
-`apply` ничего не пишет, если решение устарело (перевод изменился после проверки), правка теряет
-плейсхолдер или тег или ломает ICU.
-
-## Что находит
-
-| Тип | Как ищем |
-|---|---|
-| `untranslated` | ключа нет или перевод пустой; пустые куски разбитых фраз («Игру в ») не считаем ошибкой, если порядок слов это оправдывает |
-| `same_as_source` | строка совпадает с русской; заимствования, бренды, имена и числа отделяем по тому, встречаются ли слова в других переводах файла |
-| `placeholder_mismatch` | набор `{плейсхолдеров}` не совпадает; потерянные скобки восстанавливаем в подсказке: `price бағасына` → `{price} бағасына` |
-| `plural_mismatch` | сломанные или неполные `plural`/`select`; для казахского и узбекского одна форма допустима |
-| `glossary_violation` | в переводе известный неверный вариант термина из глоссария |
-| `length_overflow` | приписки, которые повторяются в конце коротких строк и ломают кнопки; заметно длинные кнопки, вкладки и заголовки |
-| `machine_translation_suspect` | неверный смысл, калька, текст из другого ключа; ищется смысловой проверкой (LLM или человек) |
-| `inconsistent_term` | термин переведён не так, как в остальном файле; терминологию файл подсказывает сам (`locqa export` → `terms.tsv`) |
-| `suffix_harmony` | аффикс приклеен к плейсхолдеру: `{name}-ға` неверно для имени на мягкий гласный |
-| `orthography` | латиница внутри кириллических слов, символы cp1251 (ќ ґ ѕ є ј ў ї), русские буквы вместо казахских по частоте в файле и по сингармонизму: «коріп» → «көріп»; вопросительная частица не по гласным слова: «келеді ма» → «келе ме» |
-| `wrong_language` | строка совпадает с узбекским или английским файлом или написана латиницей, хотя язык кириллический |
-| `orthography` (регистр) | регистр не как в русском исходнике (английский не в счёт): капс, первая буква, построчно в многострочных; плейсхолдер или число в начале, латинский бренд, имя в кавычках и слова, которые файл пишет с заглавной внутри фраз, не трогаем |
-
-У каждой находки есть `evidence` (почему) и `severity`. `suggestion` — целая строка на замену.
-
-В `findings` идут только типы из задания: несовпадение регистра внутри инструмента называется
-`case_mismatch`, а в отчёт уходит как `orthography`. Отдельный раздел `term_preferences` — строки,
-где перевод использует собственный устоявшийся вариант термина файла (самый частый, не реже 5 строк),
-а носитель выбрал другой: «сыйлық» вместо «марапат» для «награды». Это выбор носителя, а не ошибка
-перевода: правка вносится в исправленный ARB и проходит проверку носителем, но в счёт находок не
-идёт. Разовый или редкий вариант («Жай» вместо «Найзағай») остаётся ошибкой в `findings`.
+The command exits with code 1 and writes `report.json` and `report.html`. The finding looks like this, with some fields left out:
 
 ```json
 {
-  "key": "garage_rent_button",
-  "issue_type": "length_overflow",
+  "key": "reward",
+  "issue_type": "placeholder_mismatch",
   "severity": "high",
-  "source": "Арендовать",
-  "target": "Жалға алу үшін осы жерді басыңыз",
-  "evidence": "32 символа против 10 в исходнике, ключ похож на кнопку",
-  "suggestion": "Жалға алу",
-  "confidence": 0.65,
-  "reviewed_by_human": false
+  "suggestion": "{name}, deine Belohnung!"
 }
 ```
 
-## Смысловая проверка через Claude Code или Codex
+Put the braces back, run it again and the exit code is 0.
 
-Правила не понимают смысла. Если на машине установлен и залогинен [Claude Code](https://claude.com/claude-code)
-или Codex, `locqa` сам отдаст строки на смысловую проверку. Свой ключ API не нужен: работает логин
-владельца машины.
+**Current limitation.** Command help, explanations and the HTML report are in Russian. Issue types, severities and JSON field names are in English.
 
-```bash
-locqa check --source intl_ru.arb --target intl_kk.arb --glossary glossary.csv --out report.json --llm claude
-```
+## What it checks
 
-- Строки уходят пакетами по 150 (`--llm-batch`), по 4 запроса параллельно (`--llm-workers`). В каждом
-  запросе: инструкция [review_kk.md](src/locqa/prompts/review_kk.md), терминология, которую файл
-  установил сам, глоссарий, экран игры, английская строка и находки правил.
-- Claude Code вызывается как `claude -p` без инструментов и с собственной системной инструкцией, в
-  нейтральной папке, чтобы настройки проекта не влияли на ответ. Модель по умолчанию `sonnet`
-  (`--llm-model`).
-- Ответы кэшируются по хешу входа в `.locqa-cache/`: повторный запуск на тех же файлах бесплатен и
-  даёт тот же отчёт. `--llm-max-cost 5` останавливает проверку на пяти долларах.
-- Стоимость прохода, число токенов и цена за 1000 строк записываются в `report.json` (раздел `llm`) и
-  печатаются в конце. Codex цену не сообщает, для него стоимость не считается.
-- Ответ модели проверяется: находки с несуществующим ключом или типом вне таксономии отбрасываются.
+| Issue type | What it means |
+| --- | --- |
+| `placeholder_mismatch` | A `{placeholder}` is missing, renamed or lost its braces |
+| `plural_mismatch` | A broken or incomplete `plural` or `select` |
+| `untranslated`, `same_as_source` | An empty string or one copied from the source |
+| `wrong_language` | The string matches another language's file or uses the wrong script |
+| `length_overflow` | Text much longer than the source where the key looks like a button, tab or title |
+| `glossary_violation`, `inconsistent_term` | A known wrong term, or a term translated differently elsewhere in the file |
+| `suffix_harmony` | A Kazakh ending glued to a placeholder, as in `{name}-ға`, which is wrong for many names |
+| `orthography` | Mixed alphabets inside a word, wrong Kazakh letters, letter case that differs from the source |
+| `machine_translation_suspect` | Wrong meaning. Needs the optional model review or a human |
 
-Проход Claude Sonnet по 5 478 строкам Grand Mobile стоил $4.61 по ценам API: **$0.84 за 1000 строк**,
-1,45 млн входных и 143 тыс. выходных токенов, 37 запросов.
-
-### Ансамбль независимых проходов
-
-Одна модель от запуска к запуску заметно гуляет: два прогона Sonnet на одних и тех же строках совпали
-по ключам на 64%. Поэтому итоговый отчёт собирается из нескольких полных проходов (`--extra` для
-каждого, `--ensemble`):
-
-- ключ отметили несколько проходов: уверенность растёт, такая правка идёт к носителю первой;
-- ключ отметил только один проход, а остальные видели строку и промолчали: уверенность падает;
-- чем больше проходов прочитали строку, тем больше голосов нужно: находка поднимается, только если её
-  отметила хотя бы треть читавших (2 из 4, 3 из 8);
-- проходы согласны, что ошибка есть, но один назвал другой тип: этот тип уходит под порог, чтобы одна
-  ошибка не превращалась в несколько находок.
-
-Для отчёта по Grand Mobile мы использовали четыре прохода: Claude Opus (субагенты) и три прогона
-Claude Sonnet. Каждая находка подписана, сколько проходов её отметили.
-
-Спорные находки, которые отметил только один проход, можно отдать на третье мнение: другой модели или
-переводчику. Проверяющий получает строки вслепую, без наших находок, а среди них спрятаны контрольные:
-с известной ошибкой и чистые. Его ответ подключается тем же `--extra`. Чистые строки он отмечает как
-`{"key": …, "ok": true}`, и тогда его голос учитывается только на тех строках, которые он читал.
-
-На Grand Mobile третьим мнением были четыре модели, каждая на тех же 230 строках:
-
-| | контрольные ошибки | чистые строки, названные ошибкой | отметил спорных из 215 | из них поддержал кто-то ещё |
-|---|---|---|---|---|
-| Argon | 6 из 7 | 1 из 8 | 45 | 80% |
-| Grok | 6 из 7 | 0 из 8 | 25 | 84% |
-| DeepSeek 4.1 Flash | 6 из 7 | 1 из 8 | 63 | 73% |
-| Qwen 3.8 Omni Flash | 5 из 7 | 1 из 8 | 26 | 85% |
-
-«Чистую» строку, которую назвали ошибкой три модели из четырёх, наши четыре прохода пропустили: там
-вопрос подтверждения превратился в утверждение. Всего после голосов 29 спорных
-находок поднялись выше порога отчёта. Их «ок» мы не считаем снятием находки: модели пропускали и
-настоящие ошибки (не то слово, неверный порядок слов). Поэтому согласие поднимает находку, а молчание
-не опускает её ниже, чем молчание полных проходов.
-
-### Со своим ключом API
-
-```bash
-pip install -e ".[api]"
-export ANTHROPIC_API_KEY=...
-locqa check --source intl_ru.arb --target intl_kk.arb --glossary glossary.csv --out report.json --llm anthropic
-```
-
-Тот же проход идёт напрямую через Claude API, без Claude Code. По умолчанию модель `claude-opus-5-5`,
-её можно сменить через `--llm-model claude-sonnet-5-5`. Стоимость считается по токенам и пишется в
-отчёт. Ключ OpenAI подойдёт для `--llm codex`, если Codex CLI авторизован этим ключом.
-
-## Смысловая проверка без установленного агента
-
-Ту же проверку может сделать любая LLM или переводчик по одной инструкции:
-
-```bash
-locqa export --source intl_ru.arb --target intl_kk.arb --out-dir handoff/
-# handoff/chunk_NN.jsonl + src/locqa/prompts/review_kk.md → любая модель или агентство → chunk_NN.result.jsonl
-locqa check --source intl_ru.arb --target intl_kk.arb --extra handoff/chunk_01.result.jsonl ...
-```
-
-Инструкции лежат в [src/locqa/prompts/](src/locqa/prompts/): [review_kk.md](src/locqa/prompts/review_kk.md) для смысловой
-проверки, [crosscheck_kk.md](src/locqa/prompts/crosscheck_kk.md) для второй, независимой модели. Где модели
-расходятся, правка встаёт в начало очереди носителя.
-
-## Проверка носителем
-
-```bash
-locqa review --source intl_ru.arb --target intl_kk.arb --report report.json --crosscheck crosscheck.jsonl --out review.html
-locqa review ... --auto-accept --decisions decisions.json --recheck recheck.json   # пересборка посреди проверки
-locqa apply --source intl_ru.arb --target intl_kk.arb --decisions decisions.json --out intl_kk_fixed.arb
-locqa check ... --decisions decisions.json   # «не ошибка» уходит из отчёта, остальное помечено проверенным
-locqa flutter-check --source intl_ru.arb --target intl_kk_fixed.arb
-```
-
-На странице: «Ок» (`Enter`), «Не ок, оставить как было» (`N`), «Ошибки нет» (`X`), «Пропустить» (`→`)
-и поле для комментария. В поле правки заранее стоит лучший вариант: регистр как в русском, а правка,
-которая противоречит решению носителя в глоссарии, первой не встаёт. Под полем на лету видно, на месте
-ли плейсхолдеры и теги и не стала ли строка слишком длинной.
-
-Одна и та же правка в разных строках решается одной таблицей. Механические правки (скобки
-плейсхолдеров, буквы, приписки, регистр, термины по решениям носителя, строки как уже решённые)
-собраны в список и подтверждаются одной кнопкой; пока носитель их не подтвердил, они никуда не
-записаны.
-
-Страницу можно пересобрать посреди проверки (`--decisions`). Решённые ключи и контрольные строки
-остаются, строка, совпадающая с решённой, получает ту же правку. Принятая правка, которой
-противоречит правило или более позднее решение в глоссарии, попадает в «Проверить утром» вместе с
-предложением; туда же — свои вопросы из `--recheck` (`{ключ: {reason, proposal, since}}`).
-
-## CI
+## Add it to CI
 
 ```yaml
 - uses: talentlesssghoul/locqa@v1
   with:
-    source: lib/l10n/intl_ru.arb
+    source: lib/l10n/intl_en.arb
     target: lib/l10n/intl_kk.arb
-    glossary: l10n/glossary.csv
-    baseline: l10n/locqa-baseline-kk.json   # старый долг виден, но не блокирует
+    baseline: l10n/locqa-baseline-kk.json
     fail-on: high
 ```
 
-Полный пример в [examples/github-workflow.yml](examples/github-workflow.yml). Сводка с новыми находками
-попадает в описание запуска, полный отчёт — в артефакт `locqa-report`.
+`baseline` is optional. Pass an earlier `report.json` and the build fails only on new problems. See the [full workflow](examples/github-workflow.yml).
 
-## Узбекский и другие языки
+## Optional model review
 
-Правила, не завязанные на язык, работают для любой пары ARB. Для узбекского (латиница) есть свои:
-кириллица внутри латинских слов («Arenaдан» → «Arenadan», «IVЕNTI» с кириллической Е) и апостроф в
-oʻ/gʻ, который отличается от принятого во всём файле.
+Rules cannot judge meaning. Add `--llm claude` or `--llm codex` to use a command-line agent you already have, or install `.[api]` and use `--llm anthropic` with your own key. This sends your strings to that provider and can cost money. `--llm-max-cost 5` stops the run at five dollars where the provider reports a price. Codex does not.
 
-## Латиница
+A fluent speaker should still make the final call. `locqa review` builds a page for that, and `locqa apply` writes the accepted edits back to the ARB file.
 
-```bash
-locqa translit --target intl_kk.arb --out intl_kk_latn.arb --report latin_length.json
-```
+## Kazakh endings in Dart
 
-Буквы по проекту указа от 21.04.2021 ([legalacts.egov.kz](https://legalacts.egov.kz/npa/view?id=8243312)):
-Ә ä, Ғ ğ, Қ q, Ң ñ, Ө ö, Ұ ū, Ү ü, Ш ş, І ı, И/Й i (İ). Плейсхолдеры, ICU, теги и латинские названия
-остаются как есть. Отчёт показывает строки, которые в латинице стали длиннее: «ЧИП» → «TŞİP».
+The [`dart/`](dart/) package picks the right ending for a player name, so `Арман` becomes `Арманға` and `Серік` becomes `Серікке`.
 
-## Казахские окончания в коде
+## Found a string it missed?
 
-Строка `{name}-ға хабарлама жіберу` неверна для половины ников. Окончание лучше выбирать в коде:
+Open an [issue](https://github.com/talentlesssghoul/locqa/issues) with two invented ARB strings, the language pair and the result you expected. Please leave private strings and client names out.
 
-```dart
-import 'package:kazakh_affix/kazakh_affix.dart';
+Run the tests with `pip install -e ".[dev]"` and `python -m pytest -q`. MIT license.
 
-// intl_kk.arb: "messageToPlayer": "{player} хабарлама жіберу"
-l10n.messageToPlayer(KazakhAffix.dative(nick)); // Арманға, Серікке, Әселге, Player7-ге
-```
-
-Пакет в [dart/](dart/): дательный, местный, исходный, родительный, винительный, творительный падежи
-и множественное число, с учётом сингармонизма, последнего звука и чтения чисел.
-
-## Глоссарий
-
-`glossary.csv` с колонками `ru, kk, en, comment, avoid`. Несколько допустимых вариантов в ячейке
-разделяются `|`, в `avoid` перечислены известные неверные варианты. Отсутствие термина в переводе —
-только подсказка носителю: перевод мог законно перефразировать. Находкой считается известный
-неверный вариант.
-
-## Сдача и воспроизведение
-
-```bash
-scripts/make_submission.sh data/review/decisions.json
-```
-
-Данные Grand Mobile не публикуются, поэтому сдача по кейсу хранится только у команды. Скрипт собирает в `out/submission/` и
-`out/submission.zip` всё, что сдаётся: отчёт с решениями
-носителя, исправленный ARB (только проверенные правки, собран через `flutter gen-l10n`), таблицу
-проверки `human_review.csv`, глоссарий, сохранённые проходы моделей и `stats.md` с итоговыми числами.
-Отчёт из этой папки пересобирается без сети одной командой `locqa check ... --extra passes/ --ensemble
---decisions decisions.json`. Как устроены проверка, голосование и работа носителя, описано в
-[METHODOLOGY.md](METHODOLOGY.md).
-
-## Тесты
-
-```bash
-.venv/bin/python -m pytest -q
-cd dart && dart test
-```
-
-Тесты идут на синтетических ARB из `tests/fixtures`. Данные Grand Mobile в репозиторий не попадают:
-`data/`, отчёты по реальным файлам и исправленные ARB исключены из git.
+Built by [Talentless Studio](https://talentless.studio/).
