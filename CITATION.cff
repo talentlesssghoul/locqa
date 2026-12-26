@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "locqa"
+abstract: "Checks Flutter ARB translations before release: lost placeholder braces, plural forms. It has extra rules for Kazakh and Uzbek and a ready GitHub Action."
+authors:
+  - name: "Talentless Studio"
+    website: "https://talentless.studio/en/"
+    city: "Almaty"
+    country: "KZ"
+repository-code: "https://github.com/talentlesssghoul/locqa"
+url: "https://talentless.studio/en/open-source/"
+license: MIT
