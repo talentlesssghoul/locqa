@@ -7,6 +7,7 @@ import re
 from collections import Counter
 
 from .. import icu, lang
+from ..i18n import msg
 from ..model import Context, Issue
 from . import check
 
@@ -35,7 +36,7 @@ def apostrophe(ctx: Context):
         fixed = _OG.sub(lambda m: m.group(1) + house, t.raw)
         shown = ", ".join(f"U+{ord(c):04X} «{c}»" for c in odd)
         yield Issue(key, "orthography", "low", s.raw, t.raw,
-                    f"в oʻ/gʻ стоит {shown}, а во всём файле «{house}» (U+{ord(house):04X})",
+                    msg("apostrophe", shown=shown, house=house, code=ord(house)),
                     suggestion=fixed, confidence=0.8)
 
 
@@ -76,7 +77,8 @@ def cyrillic_in_latin(ctx: Context):
         same = t.raw.strip() == s.raw.strip()
         if same:
             continue  # same_as_source covers it
-        ev = ("строка написана кириллицей" if whole else f"кириллица внутри латинского текста: {', '.join(cyr[:3])}")
+        ev = (msg("cyrillic") if whole else msg("cyrillic_inside",
+            words=', '.join(cyr[:3])))
         suggestion = None
         if not whole:
             # Mixed words («Arenaдан», «IVЕNTI» with a Cyrillic Е): spell the Cyrillic part in Latin.
@@ -85,5 +87,5 @@ def cyrillic_in_latin(ctx: Context):
             for w in sorted({w for w in lang.WORD_RE.findall(t.raw) if lang.CYRILLIC.search(w)}, key=len, reverse=True):
                 suggestion = suggestion.replace(w, _to_latin(w, mark))
         yield Issue(key, "wrong_language" if whole else "orthography", "high" if whole else "medium",
-                    s.raw, t.raw, f"{ev}, а {ctx.target.lang} пишется латиницей",
+                    s.raw, t.raw, msg("expected_latin", reason=ev, locale=ctx.target.lang),
                     suggestion=suggestion, confidence=0.85 if whole else 0.75)

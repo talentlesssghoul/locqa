@@ -1,40 +1,42 @@
 # locqa
 
-**Your game should greet Аян. One translation greets every player as "name".**
+**Catch a missing placeholder before every player gets called “name”.**
 
-Lose the braces around `{name}` and `flutter gen-l10n` still builds: without them the word is ordinary text. locqa reads your ARB files and catches this before release. It works on any pair of ARB files and has extra rules for Kazakh and Uzbek.
+locqa checks Flutter ARB translations offline. Compare any two locales, with extra checks for Kazakh and Uzbek. Python 3.10+ and the standard library are enough to run the rules.
 
-[Документация на русском](README.ru.md)
+[Русский](README.ru.md) · [Read the walkthrough](examples/greeting/README.md) · [CI example](#add-it-to-ci)
 
-## Try it
+## See a real failure
 
-Python 3.10 or newer. The rules run offline and need no API key.
-
-```bash
-git clone https://github.com/talentlesssghoul/locqa.git && cd locqa
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
-
-mkdir demo && cd demo
-echo '{"reward": "{name}, your reward!", "coins": "Coins: {count}"}' > en.arb
-echo '{"reward": "name, deine Belohnung!", "coins": "Münzen: {count}"}' > de.arb
-locqa check --source en.arb --target de.arb --out report.json --fail-on high
+```sh
+git clone https://github.com/talentlesssghoul/locqa.git
+cd locqa
+PYTHONPATH=src python3 examples/greeting/replay.py
 ```
 
-The command exits with code 1 and writes `report.json` and `report.html`. The finding looks like this, with some fields left out:
+The demo checks three invented strings and writes reports to a new `greeting-reports/` directory. Open `before.html` to try the filters. No Flutter install, API key or server required.
 
-```json
-{
-  "key": "reward",
-  "issue_type": "placeholder_mismatch",
-  "severity": "high",
-  "suggestion": "{name}, deine Belohnung!"
-}
+| Check | CI exit code | Findings | What Mira sees |
+| --- | --- | --- | --- |
+| Braces missing | 1 | 1 | name, deine Belohnung! |
+| Same file, known issue | 0 | 1 | name, deine Belohnung! |
+| Braces restored | 0 | 0 | Mira, deine Belohnung! |
+
+[![A real English locqa report. The reward is missing {name} and the suggested translation restores the braces.](examples/greeting/preview.png)](examples/greeting/README.md)
+
+## Check your own files
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+locqa check --lang en --source examples/greeting/intl_en.arb \
+  --target examples/greeting/intl_de.arb --out report.json --fail-on high
 ```
 
-Put the braces back, run it again and the exit code is 0.
+This example deliberately exits with code 1. The report still gets written. Substitute your two files to check a real translation. Add `--summary-md summary.md` for a pull request summary.
 
-**Current limitation.** Command help, explanations and the HTML report are in Russian. Issue types, severities and JSON field names are in English.
+Use `--lang en` before or after the command, or set `LOCQA_LANG=en` for the session. The flag takes precedence. Russian remains the default. The language applies to help, built-in rule explanations, HTML reports and Markdown summaries. ARB values, supplied reviewer comments and suggestions keep their original text. The native-speaker review page and model instructions remain in Russian.
 
 ## What it checks
 
@@ -61,7 +63,9 @@ Put the braces back, run it again and the exit code is 0.
     fail-on: high
 ```
 
-`baseline` is optional. Pass an earlier `report.json` and the build fails only on new problems. See the [full workflow](examples/github-workflow.yml).
+`baseline` is optional. Pass an earlier `report.json` to fail only on new findings at the selected severity. See the [full workflow](examples/github-workflow.yml).
+
+The existing `v1` tag predates the language option. For English output, pin the action to a reviewed commit containing the `language` input from [action.yml](action.yml) and set `language: en` in `with`.
 
 ## Optional model review
 

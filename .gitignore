@@ -14,3 +14,5 @@ __pycache__/
 dart/pubspec.lock
 .locqa-cache/
 .claude/
+
+/greeting-reports/

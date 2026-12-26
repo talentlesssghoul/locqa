@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 
 from .. import glossary, icu, lang
+from ..i18n import msg
 from ..model import Context, Issue
 from . import check
 from .text import norm
-
 
 _CONVENTION = 5  # lines with the same variant before it counts as the file's convention
 
@@ -47,16 +47,15 @@ def glossary_violation(ctx: Context):
                               and c[avoided[0]] == max(c.values()) and c[avoided[0]] > sum(c[k] for k in e.kk))
             expected = " / ".join(e.kk)
             if avoided:
-                ev = f"«{e.ru}» по глоссарию «{expected}», а в переводе «{avoided[0]}»"
+                ev = msg("wrong_term", word=e.ru, expected=expected, found=avoided[0])
                 sev, conf = "high", 0.9
             else:
                 # The term may be rephrased or dropped for good reason; only a known wrong variant
                 # is a finding, a missing term is a hint for the reviewer.
-                ev = f"«{e.ru}» по глоссарию «{expected}», в переводе этого термина нет"
+                ev = msg("missing_term", word=e.ru, expected=expected)
                 sev, conf = "low", 0.45
             if preference:
-                ev += (f"; «{avoided[0]}» — самый частый вариант в файле ({c[avoided[0]]} строк), "
-                       "замена — выбор носителя, а не исправление ошибки")
+                ev += (msg("preferred_term", variant=avoided[0], count=c[avoided[0]]))
                 sev = "low"
             if e.comment:
                 ev += f" ({e.comment})"
@@ -94,7 +93,7 @@ def inconsistent_term(ctx: Context):
             # «Құттықтаймыз!»), so on its own this is a hint for the reviewer, not a finding.
             yield Issue(
                 k, "inconsistent_term", "low", ctx.src[k].raw, t.raw,
-                f"«{src}» в {n_major} ключах переведено как «{major}», здесь иначе",
+                msg("inconsistent", word=src, count=n_major, usual=major),
                 suggestion=suggestion,
                 confidence=0.45,
             )
@@ -126,8 +125,7 @@ def borrowed_translation(ctx: Context):
                 o = others[0]
                 # Which of the two keys got the wrong text is a call for a human or the LLM pass.
                 yield Issue(key, "machine_translation_suspect", "low", s.raw, t.raw,
-                            f"перевод совпадает с переводом ключа {o} («{ctx.src[o].raw}»), "
-                            "хотя исходники о разном",
+                            msg("borrowed", key=o, source=ctx.src[o].raw),
                             confidence=0.45)
 
 

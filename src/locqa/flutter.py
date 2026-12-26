@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .arb import Arb
+from .i18n import msg
 
 _VALID_NAME = re.compile(r"^[a-z][A-Za-z0-9_]*$")
 _PUBSPEC = """name: locqa_l10n_check
@@ -62,7 +63,7 @@ def check(source: Arb, target: Arb, flutter: str = "flutter", keep: Path | None 
     """`keep`: build the project in this folder and leave it there, so anyone can rerun gen-l10n."""
     exe = shutil.which(flutter)
     if not exe:
-        raise OSError("flutter не найден в PATH")
+        raise OSError(msg("missing_flutter"))
     renamed: dict[str, str] = {}
     if keep is not None:
         keep.mkdir(parents=True, exist_ok=True)

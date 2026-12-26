@@ -56,11 +56,14 @@ def test_llm_findings_join_the_report_and_cost_is_reported(tmp_path):
     assert report["llm"]["input_tokens"] == 1500 * calls
 
 
-def test_second_run_comes_from_cache(tmp_path):
+def test_second_run_comes_from_cache(tmp_path, monkeypatch, capsys):
     exe, log = _fake(tmp_path)
     first = _check(tmp_path, exe, "r1.json")
     calls = len(log.read_text().splitlines())
+    capsys.readouterr()
+    monkeypatch.setenv("LOCQA_LANG", "en")
     second = _check(tmp_path, exe, "r2.json")
+    assert "(cached)" in capsys.readouterr().err
     assert len(log.read_text().splitlines()) == calls  # no new calls
     assert second["llm"]["cached_batches"] == second["llm"]["batches"] and second["llm"]["cost_usd"] == 0
     assert [f["key"] for f in second["findings"]] == [f["key"] for f in first["findings"]]
@@ -134,6 +137,7 @@ def test_two_votes_out_of_many_readers_do_not_lift():
 def test_claude_api_with_own_key(monkeypatch):
     import sys
     import types
+
     from locqa.llm import AnthropicAPI
     seen = {}
 

@@ -6,6 +6,7 @@ import re
 from itertools import combinations
 
 from .. import icu, lang
+from ..i18n import msg
 from ..model import Context, Issue
 from . import check
 
@@ -52,11 +53,10 @@ def suffix_harmony(ctx: Context):
                 continue
             ptype = ctx.source.placeholder_type(key, name) or ""
             numeric = ptype in ("int", "num", "double") or bool(_NUMERIC_NAMES.search(name))
-            what = "числа" if numeric else "подставленного слова"
+            what = msg("number") if numeric else msg("word")
             yield Issue(
                 key, "suffix_harmony", "medium" if numeric else "high", s.raw, t.raw,
-                f"после {{{name}}} жёстко стоит «-{tail}», а форма аффикса зависит от последнего "
-                f"звука {what}; переформулировать без аффикса или склонять в коде",
+                msg("suffix", name=name, tail=tail, what=what),
                 confidence=0.75 if numeric else 0.85,
             )
             break
@@ -79,7 +79,7 @@ def particle_mismatches(text: str) -> list[str]:
         if (particle[1:].lower() == "е") != front:
             want = particle[0] + ("е" if front else "а")
             want = want.upper() if particle.isupper() else want
-            out.append(f"«{m.group(0)}»: после «{word}» нужно «{want}»")
+            out.append(msg("particle", phrase=m.group(0), word=word, particle=want))
     return out
 
 
@@ -91,7 +91,7 @@ def question_particle(ctx: Context):
         bad = particle_mismatches(t.text)
         if bad:
             yield Issue(key, "orthography", "medium", s.raw, t.raw,
-                        "сингармонизм вопросительной частицы: " + "; ".join(bad), confidence=0.8)
+                        msg("harmony") + "; ".join(bad), confidence=0.8)
 
 
 # Russian letters that stand in for Kazakh ones when typed on a Russian layout.
@@ -176,12 +176,12 @@ def orthography(ctx: Context):
             repl = "".join(lang.LATIN_TO_CYR.get(c, c) for c in w)
             if not lang.LATIN.search(repl):
                 fixed = fixed.replace(w, repl)
-                notes.append(f"в «{w}» латинские буквы вместо кириллицы")
+                notes.append(msg("mixed_script", word=w))
                 exact = True
         if is_kk and any(c in lang.CP1251_TO_KK for c in text) and lang.detect(t.text) != "uz":
             bad = sorted({c for c in text if c in lang.CP1251_TO_KK})
             fixed = "".join(lang.CP1251_TO_KK.get(c, c) for c in fixed)
-            notes.append("символы cp1251 вместо казахских букв: " + " ".join(bad))
+            notes.append(msg("encoding") + " ".join(bad))
             exact = True
         if is_kk:
             prefixes = _prefix_counts(ctx)
@@ -191,10 +191,14 @@ def orthography(ctx: Context):
                 best = max(_variants(w), key=lambda v: vocab[v], default=None)
                 if best and vocab[best] >= 3 and vocab[best] >= 3 * vocab[w]:
                     fixed = _replace_word(fixed, w, best)
-                    notes.append(f"«{w}» встречается {vocab[w]} раз, «{best}» — {vocab[best]}")
+                    notes.append(msg("variant_frequency",
+                        word=w,
+                        count=vocab[w],
+                        alternative=best,
+                        frequency=vocab[best]))
                 elif fix := _harmony_fix(w, prefixes):
                     fixed = _replace_word(fixed, w, fix)
-                    notes.append(f"в «{w}» нарушен сингармонизм, а слова на «{fix[:4]}…» в файле есть")
+                    notes.append(msg("variant_harmony", word=w, prefix=fix[:4]))
         if notes:
             yield Issue(key, "orthography", "high" if exact else "medium", s.raw, t.raw,
                         "; ".join(notes), suggestion=fixed if fixed != text else None,

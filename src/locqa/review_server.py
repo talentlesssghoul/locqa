@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .i18n import msg
+
 
 def _write_atomic(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,5 +69,5 @@ def serve(html: Path, state_dir: Path, host: str = "127.0.0.1", port: int = 8765
         def log_message(self, *args) -> None:
             pass
 
-    print(f"Страница проверки: http://{host}:{port}/  решения пишутся в {state_dir}", flush=True)
+    print(msg("serving", host=host, port=port, directory=state_dir), flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()

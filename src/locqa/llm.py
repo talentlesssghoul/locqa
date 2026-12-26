@@ -22,6 +22,7 @@ from pathlib import Path
 
 from .align import mine_terms
 from .handoff import rows_for_review
+from .i18n import msg
 from .model import ISSUE_TYPES, SEVERITIES, Context, Issue
 
 PROMPT_VERSION = "review_kk/1"
@@ -290,10 +291,10 @@ def semantic_review(ctx: Context, rule_issues: list[Issue], provider, batch_size
             stats.cached_batches += a.cached
             if a.error:
                 stats.failed_batches += 1
-                stats.errors.append(f"пакет {n}: {a.error}")
-                log(f"  пакет {n}/{len(batches)}: ошибка: {a.error}")
+                stats.errors.append(msg("model_error", number=n, error=a.error))
+                log(msg("batch_error", number=n, total=len(batches), error=a.error))
                 continue
             issues += to_issues(found, ctx, origin)
-            log(f"  пакет {n}/{len(batches)}: {len(found)} находок"
-                + (" (из кэша)" if a.cached else f", ${a.cost_usd:.3f}"))
+            log(msg("batch_done", number=n, total=len(batches), count=len(found))
+                + (msg("cached") if a.cached else f", ${a.cost_usd:.3f}"))
     return issues, stats

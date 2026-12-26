@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .i18n import msg
+
 PLURAL_CATEGORIES = {"zero", "one", "two", "few", "many", "other"}
 _EXACT = re.compile(r"^=\d+$")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -47,7 +49,7 @@ def _nodes(s: str, i: int, top: bool) -> tuple[list[Node], int]:
             nodes.append(arg)
         elif c == "}":
             if top:
-                raise IcuError(f"лишняя «}}» в позиции {i}")
+                raise IcuError(msg("unexpected_close", pos=i))
             if buf:
                 nodes.append("".join(buf))
             return nodes, i
@@ -55,7 +57,7 @@ def _nodes(s: str, i: int, top: bool) -> tuple[list[Node], int]:
             buf.append(c)
             i += 1
     if not top:
-        raise IcuError("не закрыта «{»")
+        raise IcuError(msg("unclosed_brace"))
     if buf:
         nodes.append("".join(buf))
     return nodes, i
@@ -66,10 +68,10 @@ def _arg(s: str, i: int) -> tuple[Arg, int]:
     while j < len(s) and s[j] not in ",{}":
         j += 1
     if j >= len(s) or s[j] == "{":
-        raise IcuError(f"не закрыт плейсхолдер в позиции {i - 1}")
+        raise IcuError(msg("unclosed_placeholder", pos=i - 1))
     name = s[i:j].strip()
     if not _IDENT.match(name):
-        raise IcuError(f"плохое имя плейсхолдера «{name}»")
+        raise IcuError(msg("bad_name", name=name))
     if s[j] == "}":
         return Arg(name), j + 1
 
@@ -77,7 +79,7 @@ def _arg(s: str, i: int) -> tuple[Arg, int]:
     while k < len(s) and s[k] not in ",{}":
         k += 1
     if k >= len(s) or s[k] == "{":
-        raise IcuError(f"не закрыт аргумент «{name}»")
+        raise IcuError(msg("unclosed_argument", name=name))
     kind = s[j + 1 : k].strip()
     if s[k] == "}":
         return Arg(name, kind), k + 1
@@ -89,7 +91,7 @@ def _arg(s: str, i: int) -> tuple[Arg, int]:
         while i < len(s) and s[i].isspace():
             i += 1
         if i >= len(s):
-            raise IcuError(f"не закрыт аргумент «{name}»")
+            raise IcuError(msg("unclosed_argument", name=name))
         if s[i] == "}":
             return arg, i + 1
         m = i
@@ -99,7 +101,7 @@ def _arg(s: str, i: int) -> tuple[Arg, int]:
         while m < len(s) and s[m].isspace():
             m += 1
         if not selector or m >= len(s) or s[m] != "{":
-            raise IcuError(f"после «{selector}» в «{name}» ожидалась «{{»")
+            raise IcuError(msg("missing_open", selector=selector, name=name))
         sub, end = _nodes(s, m + 1, top=False)
         arg.options[selector] = sub
         i = end + 1

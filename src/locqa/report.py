@@ -9,6 +9,7 @@ from html import escape
 from pathlib import Path
 
 from . import __version__
+from .i18n import current_language, msg
 from .model import ISSUE_TYPES, SEVERITIES, Context, Issue
 
 
@@ -50,65 +51,86 @@ def write_json(report: dict, path: str | Path) -> None:
         f.write("\n")
 
 
-_TYPE_RU = {
-    "untranslated": "нет перевода",
-    "same_as_source": "как в исходнике",
-    "placeholder_mismatch": "плейсхолдеры",
-    "plural_mismatch": "плюралы",
-    "glossary_violation": "глоссарий",
-    "length_overflow": "длина",
-    "machine_translation_suspect": "машинный перевод",
-    "inconsistent_term": "разнобой терминов",
-    "suffix_harmony": "аффикс после плейсхолдера",
-    "orthography": "орфография",
-    "wrong_language": "чужой язык",
-    "case_mismatch": "регистр",
-}
+def _type_name(kind: str) -> str:
+    return msg("type_" + kind) if kind in ISSUE_TYPES else kind
+
 
 _CSS = """
-:root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#6b6a65;--line:#e4e1d8;--card:#fff;--high:#b42318;--medium:#b54708;--low:#4b5563;--accent:#0f6e56;--mark:#fff3c4}
-@media (prefers-color-scheme:dark){:root{--bg:#161614;--fg:#ecebe6;--muted:#a3a29b;--line:#2f2e2a;--card:#1f1e1b;--high:#f97066;--medium:#fdb022;--low:#9ca3af;--accent:#3ccb9f;--mark:#4a3f12}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-main{max-width:1200px;margin:0 auto;padding:24px 16px 64px}h1{font-size:22px;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 20px}
-.stats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
-.stat b{font-size:20px;display:block}.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
-button.f{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:3px 10px;font:inherit;font-size:13px;cursor:pointer}
-button.f[aria-pressed=false]{opacity:.45}input[type=search]{flex:1;min-width:200px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
-.item{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--low);border-radius:10px;padding:12px 14px;margin:10px 0}
-.item.high{border-left-color:var(--high)}.item.medium{border-left-color:var(--medium)}
-.head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.key{font-family:ui-monospace,Menlo,monospace;font-size:13px}
-.tag{font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}.sev{font-weight:600;font-size:12px;text-transform:uppercase}
-.sev.high{color:var(--high)}.sev.medium{color:var(--medium)}.sev.low{color:var(--low)}.conf{margin-left:auto;color:var(--muted);font-size:12px}
-dl{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;margin:8px 0 0}dt{color:var(--muted);font-size:13px}dd{margin:0;overflow-wrap:anywhere}
-dd.sugg{background:var(--mark);border-radius:4px;padding:0 4px}.ev{color:var(--muted)}
-@media (max-width:600px){dl{grid-template-columns:1fr}dt{margin-top:6px}}
+:root{color-scheme:light dark;--page:#f6f7f9;--card:#fff;--ink:#182338;--muted:#546177;--edge:#dbe1ea;
+--high:#bb3449;--medium:#9b5300;--low:#34629b;--accent:#006b5b;--mark:#e6f7f0;--chip:#eef1f6}
+@media(prefers-color-scheme:dark){:root{--page:#111723;--card:#192234;--ink:#f1f5fc;--muted:#b1bed3;
+--edge:#36435c;--high:#ff8f98;--medium:#ffc265;--low:#93beff;--accent:#6ed9c6;--mark:#183b38;--chip:#243149}}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:32px 22px 64px;overflow-wrap:anywhere}
+header,.head,.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.brand{background:var(--ink);color:var(--card);padding:3px 10px 5px;border-radius:7px;font-size:18px;font-weight:750}
+h1{font-size:clamp(18px,3vw,26px);letter-spacing:-.035em}h1,p{margin:0}h2{margin:28px 0 6px;font-size:18px}
+.sub,.count,dt,.conf{color:var(--muted);font-size:13px}.sub{margin:8px 0 18px}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:18px}
+.stat,.item,.empty{background:var(--card);border:1px solid var(--edge);border-radius:12px}
+.stat{padding:10px 14px;font-size:13px;color:var(--muted)}.stat b{color:var(--ink);font-size:24px;display:block}
+.bar{margin-bottom:10px}.high,.high b{color:var(--high)}.medium,.medium b{color:var(--medium)}.low,.low b{color:var(--low)}
+button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--edge);padding:7px 11px;border-radius:8px}
+button{font-size:13px;cursor:pointer}button[aria-pressed=true]{background:var(--chip);border-color:var(--muted)}
+button[aria-pressed=false]{color:var(--muted);text-decoration:line-through}
+button:hover{border-color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input{flex:1;min-width:150px;max-width:100%}.count{font-variant-numeric:tabular-nums}
+.item,.empty{margin:14px 0;padding:16px 18px}.head{border-bottom:1px solid var(--edge);padding-bottom:12px}
+.key{font:600 15px/1.4 ui-monospace,monospace}.sev{font-size:11px;font-weight:750;letter-spacing:.06em;text-transform:uppercase}
+.tag{background:var(--chip);font-size:12px;padding:3px 8px;border-radius:6px}.conf{margin-left:auto}
+dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 12px;margin:14px 0 0}
+dt{padding:3px 0}dd{padding:3px 8px;margin:0;white-space:pre-wrap}dd.sugg,.empty.ok{color:var(--accent);background:var(--mark)}
+dd.sugg{border-radius:5px;font-weight:550}table{width:100%;text-align:left;table-layout:fixed;border-collapse:collapse}
+td,th{border-bottom:1px solid var(--edge);padding:8px 4px;font-size:14px}
+@media(max-width:620px){main{padding:16px 12px 36px}.stat{padding:8px;font-size:12px}.stats{grid-template-columns:repeat(6,1fr)}
+.stat{grid-column:span 2}.stat:nth-child(-n+2){grid-column:span 3}.stat b{font-size:20px}.item{padding:12px}
+dl{grid-template-columns:1fr;gap:0}dd{padding:2px 0}dt:not(:first-child){margin-top:8px}.conf{margin-left:0}
+input{flex-basis:100%}.head .key{order:-1;flex-basis:100%}.sub{font-size:12px}}
 """
 
 _JS = """
-const items=[...document.querySelectorAll('.item')],q=document.getElementById('q');
-const on={type:new Set(),sev:new Set()};
-document.querySelectorAll('button.f').forEach(b=>{on[b.dataset.k].add(b.dataset.v);b.onclick=()=>{
-const s=on[b.dataset.k];s.has(b.dataset.v)?s.delete(b.dataset.v):s.add(b.dataset.v);b.setAttribute('aria-pressed',s.has(b.dataset.v));apply()}});
-function apply(){const t=q.value.toLowerCase();let n=0;items.forEach(i=>{const ok=on.type.has(i.dataset.type)&&on.sev.has(i.dataset.sev)&&(!t||i.textContent.toLowerCase().includes(t));i.hidden=!ok;n+=ok});document.getElementById('n').textContent=n}
-q.oninput=apply;apply();
+const items = document.querySelectorAll('#findings article');
+const search = document.querySelector('#q');
+const buttons = document.querySelectorAll('button[data-filter]');
+function apply() {
+  const query = search.value.trim().toLowerCase();
+  const excluded = [...buttons].filter(b => b.getAttribute('aria-pressed') === 'false');
+  let count = 0;
+  for (const item of items) {
+    item.hidden = excluded.some(b => item.dataset[b.dataset.filter] === b.value) ||
+      !item.textContent.toLowerCase().includes(query);
+    if (!item.hidden) count++;
+  }
+  document.querySelector('#n').textContent = count;
+  document.querySelector('#empty').hidden = count !== 0;
+}
+for (const button of buttons) button.onclick = () => {
+  button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
+  apply();
+};
+search.oninput = apply;
+document.querySelector('#reset').onclick = () => {
+  for (const b of buttons) b.setAttribute('aria-pressed', 'true');
+  search.value = '';
+  apply();
+  search.focus();
+};
 """
 
 
 def _duplicates_html(dups: list[dict]) -> str:
     if not dups:
         return ""
-    differing = [d for d in dups if d["other_values"]]
+    count = sum(bool(d["other_values"]) for d in dups)
+    headings = "".join(f'<th scope="col">{msg(k)}</th>' for k in ("key", "occurrences", "used", "unused"))
     rows = "".join(
         f'<tr><td class="key">{escape(d["key"])}</td><td>{d["count"]}</td><td>{escape(d["used_value"])}</td>'
         f'<td>{"<br>".join(escape(v) for v in d["other_values"]) or "—"}</td></tr>'
         for d in sorted(dups, key=lambda d: not d["other_values"])
     )
     return (
-        f'<h2 style="font-size:18px;margin:32px 0 6px">Повторяющиеся ключи: {len(dups)}</h2>'
-        f'<p class="sub">У {len(differing)} из них значения разные. Flutter показывает последнее значение, '
-        "остальные копии не используются и только путают переводчиков.</p>"
-        '<table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th align=left>Ключ</th><th align=left>Раз</th>'
-        f"<th align=left>В игре видно</th><th align=left>Не используется</th></tr>{rows}</table>"
+        f'<h2>{msg("duplicates")} · {len(dups)}</h2><p class="sub">{msg("dup_note", count=count)}</p>'
+        f'<table><thead><tr>{headings}</tr></thead><tbody>{rows}</tbody></table>'
     )
 
 
@@ -116,9 +138,7 @@ def _preferences_html(prefs: list[dict], row) -> str:
     if not prefs:
         return ""
     return (
-        f'<h2 style="font-size:18px;margin:32px 0 6px">Предпочтения носителя по терминам: {len(prefs)}</h2>'
-        '<p class="sub">Здесь перевод использует самый частый в файле вариант термина, а носитель выбрал другой. '
-        "Это не ошибка перевода: правка внесена в исправленный ARB, в счёт находок не идёт.</p>"
+        f'<h2>{msg("preferences")} · {len(prefs)}</h2><p class="sub">{msg("preference_note")}</p>'
         + "".join(row(f) for f in prefs)
     )
 
@@ -129,71 +149,87 @@ def write_html(report: dict, path: str | Path) -> None:
     types = [t for t in ISSUE_TYPES if t in s["by_type"]]
 
     def row(f: dict) -> str:
-        fields = [("Исходник", f["source"], ""), ("Перевод", f["target"], ""),
-                  ("Почему", f["evidence"], "ev"), ("Предложение", f["suggestion"], "sugg")]
+        fields = [
+            ("source", f["source"], ""), ("target", f["target"], ""),
+            ("why", f["evidence"], "ev"), ("suggestion", f["suggestion"], "sugg"),
+        ]
         dl = "".join(
-            f'<dt>{label}</dt><dd class="{cls}">{escape(str(v)) if v else "<i>(пусто)</i>"}</dd>'
+            f'<dt>{msg(label)}</dt><dd class="{cls}" dir="auto">{escape(str(v)) if v else msg("empty")}</dd>'
             for label, v, cls in fields if v is not None
         )
+        severity, kind = escape(f["severity"]), escape(f["issue_type"])
+        status = f'<span class="tag">{msg(f["status"])}</span>' if f.get("status") in ("new", "known") else ""
+        reviewed = " · " + msg("human") if f["reviewed_by_human"] else ""
         return (
-            f'<article class="item {f["severity"]}" data-type="{f["issue_type"]}" data-sev="{f["severity"]}">'
-            f'<div class="head"><span class="sev {f["severity"]}">{f["severity"]}</span>'
-            f'<span class="tag">{escape(_TYPE_RU.get(f["issue_type"], f["issue_type"]))}</span>'
-            f'<span class="key">{escape(f["key"])}</span>'
-            f'<span class="conf">уверенность {f["confidence"]:.2f}'
-            f'{" · проверено человеком" if f["reviewed_by_human"] else ""}</span></div>'
-            f"<dl>{dl}</dl></article>"
+            f'<article class="item" data-type="{kind}" data-sev="{severity}">'
+            f'<div class="head"><span class="sev {severity}">{severity}</span>'
+            f'<span class="tag">{escape(_type_name(f["issue_type"]))}</span>'
+            f'<span class="key">{escape(f["key"])}</span>{status}'
+            f'<span class="conf">{msg("confidence")} {f["confidence"]:.2f}{reviewed}</span></div>'
+            f'<dl>{dl}</dl></article>'
         )
 
     stats = "".join(
-        f'<div class="stat"><b>{v}</b>{label}</div>'
-        for label, v in [("ключей в исходнике", s["source_keys"]), ("находок", s["findings"]),
-                         ("high", s["by_severity"]["high"]), ("medium", s["by_severity"]["medium"]),
-                         ("low", s["by_severity"]["low"])]
+        f'<div class="stat {cls}"><b>{value}</b>{label}</div>'
+        for label, value, cls in [
+            (msg("keys"), s["source_keys"], ""), (msg("findings"), len(findings), ""),
+            *((v, s["by_severity"][v], v) for v in SEVERITIES),
+        ]
     )
-    type_btns = "".join(
-        f'<button class="f" data-k="type" data-v="{t}" aria-pressed="true">'
-        f'{escape(_TYPE_RU.get(t, t))} · {s["by_type"][t]}</button>' for t in types
-    )
-    sev_btns = "".join(
-        f'<button class="f" data-k="sev" data-v="{v}" aria-pressed="true">{v}</button>' for v in SEVERITIES
-    )
-    title = f"locqa: {report['target']} против {report['source']}"
+    title = msg("title", target=report["target"], source=report["source"])
+    controls = ""
+    if findings:
+        buttons = "".join(
+            f'<button data-filter="{kind}" value="{value}" aria-pressed="true">{label}</button>'
+            for kind, value, label in [
+                *(("sev", v, v) for v in SEVERITIES if s["by_severity"][v]),
+                *(("type", t, f"{_type_name(t)} · {s['by_type'][t]}") for t in types),
+            ]
+        )
+        controls = (
+            f'<div class="bar" role="group" aria-label="{msg("tools")}">{buttons}</div>'
+            f'<div class="bar"><input id="q" type="search" aria-label="{msg("search")}" placeholder="{msg("search")}">'
+            f'<button id="reset">{msg("reset")}</button>'
+            f'<span class="count" role="status" aria-live="polite">{msg("visible")} <b id="n">{len(findings)}</b> / {len(findings)}</span></div>'
+            f'<p class="empty" id="empty" hidden>{msg("no_hits")}</p>'
+        )
+    else:
+        controls = f'<p class="empty ok">{msg("clean")}</p>'
+    generated = datetime.fromisoformat(report["generated_at"]).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
     html = (
-        f'<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-        f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title>'
-        f"<style>{_CSS}</style></head><body><main><h1>{escape(title)}</h1>"
-        f'<p class="sub">Локаль {escape(report["target_locale"])} · порог уверенности '
-        f'{report["min_confidence"]} · {escape(report["generated_at"])} · locqa {escape(report["version"])}</p>'
-        f'<div class="stats">{stats}</div><div class="bar">{sev_btns}</div><div class="bar">{type_btns}</div>'
-        f'<div class="bar"><input id="q" type="search" placeholder="Поиск по ключу и тексту">'
-        f'<span>показано <b id="n">{len(findings)}</b></span></div>'
+        f'<!doctype html><html lang="{current_language()}"><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>locqa · {escape(title)}</title>'
+        f'<style>{_CSS}</style></head><body><main><header><span class="brand">locqa</span><h1>{escape(title)}</h1></header>'
+        f'<p class="sub">{msg("locale")} {escape(report["target_locale"])} · {msg("threshold")} '
+        f'{report["min_confidence"]} · {generated} UTC · locqa {escape(report["version"])}</p>'
+        f'<div class="stats">{stats}</div>{controls}<section id="findings">'
         + "".join(row(f) for f in findings)
+        + '</section>'
         + _preferences_html(report.get("term_preferences", []), row)
         + _duplicates_html(report.get("duplicate_keys", []))
-        + f"</main><script>{_JS}</script></body></html>"
+        + '</main>' + (f"<script>{_JS}</script>" if findings else "") + "</body></html>"
     )
     Path(path).write_text(html, encoding="utf-8")
 
 
 def write_markdown(report: dict, path: str | Path, limit: int = 30) -> None:
     """A short summary for a pull request: counts, then the new problems first."""
-    s = report["summary"]
     findings = report["findings"]
     new = [f for f in findings if f.get("status") != "known"]
     known = len(findings) - len(new)
-    lines = [f"### locqa: {report['target']}", ""]
-    head = f"**{len(new)}** новых находок" if any("status" in f for f in findings) else f"**{len(findings)}** находок"
+    lines = [f"### locqa · {report['target']}", ""]
+    head = msg("new_count" if any("status" in f for f in findings) else "total_count", count=len(new))
     if known:
-        head += f", {known} известных из baseline"
-    sev = s["by_severity"]
+        head += msg("known_count", count=known)
+    sev = report["summary"]["by_severity"]
     lines += [head + f" (high {sev['high']}, medium {sev['medium']}, low {sev['low']}).", ""]
     if new:
-        lines += ["| Ключ | Тип | Серьёзность | Почему | Предложение |", "|---|---|---|---|---|"]
+        labels = ("key", "type", "severity", "why", "suggestion")
+        lines += ["| " + " | ".join(msg(k) for k in labels) + " |", "|---|---|---|---|---|"]
         for f in new[:limit]:
-            cells = [f"`{f['key']}`", _TYPE_RU.get(f["issue_type"], f["issue_type"]), f["severity"],
+            cells = [f"`{f['key']}`", _type_name(f["issue_type"]), f["severity"],
                      f["evidence"], f["suggestion"] or ""]
             lines.append("| " + " | ".join(str(c).replace("|", "\\|").replace("\n", " ") for c in cells) + " |")
         if len(new) > limit:
-            lines.append(f"\n…и ещё {len(new) - limit}. Полный отчёт в артефакте `locqa-report`.")
+            lines.append("\n" + msg("remaining", count=len(new) - limit))
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -1,0 +1,6 @@
+{
+  "@@locale": "en",
+  "reward": "{name}, your reward!",
+  "coins": "Coins: {count}",
+  "turns": "{count, plural, one {One turn} other {{count} turns}}"
+}

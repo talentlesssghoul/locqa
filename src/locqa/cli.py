@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ from . import apply as apply_mod
 from . import review as review_mod
 from .arb import Arb
 from .checks import CHECKS, run_checks
+from .i18n import language, msg
 from .model import SEVERITIES, Context, Issue
 
 
@@ -44,7 +46,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     ctx, ref_paths = _context(args)
     only = set(args.only.split(",")) if args.only else None
     if only and only - set(CHECKS):
-        raise ValueError(f"неизвестные проверки в --only: {', '.join(sorted(only - set(CHECKS)))}")
+        raise ValueError(msg("unknown_checks", checks=', '.join(sorted(only - set(CHECKS)))))
     issues = run_checks(ctx, only)
     llm_stats = None
     if args.llm:
@@ -52,9 +54,9 @@ def cmd_check(args: argparse.Namespace) -> int:
         provider = llm.PROVIDERS[args.llm](model=args.llm_model if args.llm_model != "default" else
                                            ("sonnet" if args.llm == "claude" else None), exe=args.llm_exe)
         if not provider.available():
-            raise ValueError(f"не найден {provider.exe}: установите {args.llm} или укажите --llm-exe")
-        print(f"Смысловая проверка через {args.llm}" + (f" ({provider.model})" if provider.model else "")
-              + f", пакеты по {args.llm_batch} строк, {args.llm_workers} параллельно:", file=sys.stderr)
+            raise ValueError(msg("missing_executable", exe=provider.exe, provider=args.llm))
+        print(msg("model", provider=args.llm) + (f" ({provider.model})" if provider.model else "")
+              + msg("batch_info", batch=args.llm_batch, workers=args.llm_workers), file=sys.stderr)
         # The model sees rule findings at the default threshold whatever --min-confidence says, so
         # the batches and therefore the cache stay the same when only the report threshold changes.
         found, stats = llm.semantic_review(
@@ -63,10 +65,14 @@ def cmd_check(args: argparse.Namespace) -> int:
             max_cost_usd=args.llm_max_cost)
         issues = merge(issues, found)
         llm_stats = stats.to_dict()
-        print(f"LLM: {len(found)} находок, ${stats.cost_usd:.2f} "
-              f"(${llm_stats['cost_per_1000_strings_usd']:.2f} за 1000 строк), "
-              f"из кэша {stats.cached_batches} из {stats.batches} пакетов"
-              + (f", ошибок {stats.failed_batches}" if stats.failed_batches else ""), file=sys.stderr)
+        message = msg(
+            "model_summary", count=len(found), cost=stats.cost_usd,
+            per_thousand=llm_stats["cost_per_1000_strings_usd"],
+            cached=stats.cached_batches, batches=stats.batches,
+        )
+        if stats.failed_batches:
+            message += msg("failed_batches", count=stats.failed_batches)
+        print(message, file=sys.stderr)
     partial: dict[str, set[str]] = {}
     if args.extra:
         for path in _extra_files(args.extra):
@@ -99,14 +105,12 @@ def cmd_check(args: argparse.Namespace) -> int:
         report.write_html(data, html)
 
     sev = data["summary"]["by_severity"]
-    refs = ", ".join(p.name for p in ref_paths) or "нет"
-    print(
-        f"{data['summary']['findings']} находок (high {sev['high']}, medium {sev['medium']}, low {sev['low']})"
-        + (f", предпочтений носителя по терминам {data['summary']['term_preferences']}" if data['summary']['term_preferences'] else "")
-        + "; "
-        f"сравнение также с: {refs}\n→ {out}" + (f", {html}" if html else ""),
-        file=sys.stderr,
-    )
+    refs = ", ".join(p.name for p in ref_paths) or msg("none")
+    summary = msg("summary", count=data["summary"]["findings"], **sev)
+    if prefs := data["summary"]["term_preferences"]:
+        summary += msg("preference_count", count=prefs)
+    summary += msg("references", refs=refs, output=out)
+    print(summary + (f", {html}" if html else ""), file=sys.stderr)
     if args.fail_on != "never":
         worst = SEVERITIES[: SEVERITIES.index(args.fail_on) + 1]
         # With a baseline only new problems fail the build: old debt is visible but does not block.
@@ -200,7 +204,7 @@ def cmd_review(args: argparse.Namespace) -> int:
                                    decided=decided, recheck=recheck)
     storage = ctx.target.path.name  # stable, so decisions survive a regenerated page
     review_mod.write_html(items, args.out, f"Проверка правок: {ctx.target.path.name}", storage)
-    print(f"{len(items)} ключей на проверку → {args.out}", file=sys.stderr)
+    print(msg("review_ready", count=len(items), path=args.out), file=sys.stderr)
     return 0
 
 
@@ -214,7 +218,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     ctx, _ = _context(args)
     issues = [i for i in run_checks(ctx) if i.confidence >= args.min_confidence]
     paths = handoff.export(ctx, issues, args.out_dir, args.chunk_size)
-    print(f"{len(paths)} пакетов по {args.chunk_size} строк и terms.tsv → {args.out_dir}", file=sys.stderr)
+    print(msg("export_ready", count=len(paths), size=args.chunk_size, path=args.out_dir), file=sys.stderr)
     return 0
 
 
@@ -226,11 +230,11 @@ def cmd_apply(args: argparse.Namespace) -> int:
         text = apply_mod.apply_changes(args.target, source, changes)
         problems = apply_mod.verify(target, text, changes)
     if problems:
-        print("locqa: исправленный файл не записан:\n  " + "\n  ".join(problems[:20]), file=sys.stderr)
+        print(msg("apply_error") + "\n  ".join(problems[:20]), file=sys.stderr)
         return 1
     Path(args.out).write_text(text, encoding="utf-8")
     reviewed = sum(c.reviewed_by_human for c in changes)
-    print(f"{len(changes)} строк изменено, из них проверено человеком {reviewed} → {args.out}", file=sys.stderr)
+    print(msg("applied", count=len(changes), reviewed=reviewed, path=args.out), file=sys.stderr)
     return 0
 
 
@@ -239,9 +243,9 @@ def cmd_flutter_check(args: argparse.Namespace) -> int:
     res = flutter.check(Arb.load(args.source), Arb.load(args.target), keep=Path(args.keep) if args.keep else None)
     if res.renamed_keys:
         names = ", ".join(f"{k} → {v}" for k, v in res.renamed_keys.items())
-        print(f"Имена ключей, которые gen-l10n не принимает (для проверки переименованы): {names}", file=sys.stderr)
-    print(res.output or "(gen-l10n ничего не вывел)", file=sys.stderr)
-    print("flutter gen-l10n: " + ("собирается" if res.ok else "ОШИБКА"), file=sys.stderr)
+        print(msg("flutter_names", names=names), file=sys.stderr)
+    print(res.output or msg("flutter_no_output"), file=sys.stderr)
+    print("flutter gen-l10n: " + (msg("success") if res.ok else msg("failed")), file=sys.stderr)
     return 0 if res.ok else 1
 
 
@@ -258,113 +262,114 @@ def cmd_translit(args: argparse.Namespace) -> int:
     long = translit.length_report(arb.messages, latin, ratio=args.ratio)
     if args.report:
         Path(args.report).write_text(json.dumps(long, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"{len(latin)} строк в латинице → {args.out}; заметно длиннее кириллицы: {len(long)}"
+    print(msg("translit_summary", count=len(latin), path=args.out, longer=len(long))
           + (f" → {args.report}" if args.report else ""), file=sys.stderr)
     return 0
 
 
 def _add_inputs(c: argparse.ArgumentParser) -> None:
-    c.add_argument("--source", required=True, help="исходный ARB (например, intl_ru.arb)")
-    c.add_argument("--target", required=True, help="проверяемый ARB (например, intl_kk.arb)")
+    c.add_argument("--source", required=True, help=msg("source_help"))
+    c.add_argument("--target", required=True, help=msg("target_help"))
     c.add_argument("--glossary", help="glossary.csv: ru, kk, en, comment[, avoid]")
-    c.add_argument("--ref", action="append", help="другие языковые ARB для сравнения; по умолчанию все *.arb рядом с целевым")
-    c.add_argument("--no-auto-refs", action="store_true", help="не подхватывать соседние ARB")
-    c.add_argument("--min-confidence", type=float, default=0.5, help="порог уверенности для отчёта (0.5)")
+    c.add_argument("--ref", action="append", help=msg("ref_help"))
+    c.add_argument("--no-auto-refs", action="store_true", help=msg("no_ref_help"))
+    c.add_argument("--min-confidence", type=float, default=0.5, help=msg("min_confidence_help"))
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="locqa", description="Проверка качества локализации в ARB-файлах")
+    p = argparse.ArgumentParser(prog="locqa", description=msg("description"))
+    p.add_argument("--lang", choices=("ru", "en"), help=msg("language_help"))
     p.add_argument("--version", action="version", version=f"locqa {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
-    c = sub.add_parser("check", help="найти проблемы перевода и записать отчёт")
+    c = sub.add_parser("check", help=msg("check_help"))
     _add_inputs(c)
     c.add_argument("--extra", action="append",
-                   help="JSONL с находками внешней проверки (LLM, переводчик) или папка с такими файлами "
-                        "(читаются по порядку имён); формат как в report.json. "
-                        "Если проверяющий читал только часть строк, чистые отмечаются строкой "
-                        "{\"key\": …, \"ok\": true}: тогда его молчание учитывается только на них")
+                   help=msg("extra_help"))
     c.add_argument("--llm", choices=["claude", "codex", "anthropic"],
-                   help="смысловая проверка: claude — установленный Claude Code (claude -p), codex — Codex, "
-                        "anthropic — Claude API со своим ключом ANTHROPIC_API_KEY (pip install \"locqa[api]\")")
+                   help=msg("llm_help"))
     c.add_argument("--llm-model", default="default",
-                   help="модель для --llm (для claude по умолчанию sonnet, для anthropic — claude-opus-5-5)")
-    c.add_argument("--llm-batch", type=int, default=150, help="строк в одном запросе (150)")
-    c.add_argument("--llm-workers", type=int, default=4, help="запросов параллельно (4)")
-    c.add_argument("--llm-cache", default=".locqa-cache", help="кэш ответов: повторный запуск бесплатен и даёт тот же отчёт")
-    c.add_argument("--llm-max-cost", type=float, help="остановиться, когда потрачено столько долларов")
+                   help=msg("model_help"))
+    c.add_argument("--llm-batch", type=int, default=150, help=msg("batch_help"))
+    c.add_argument("--llm-workers", type=int, default=4, help=msg("workers_help"))
+    c.add_argument("--llm-cache", default=".locqa-cache", help=msg("cache_help"))
+    c.add_argument("--llm-max-cost", type=float, help=msg("cost_help"))
     c.add_argument("--llm-exe", help=argparse.SUPPRESS)
     c.add_argument("--ensemble", action="store_true",
-                   help="если строки прошли две независимые смысловые проверки (--extra и --llm): совпавшие находки "
-                        "получают больше уверенности, одиночные меньше")
-    c.add_argument("--decisions", help="decisions.json носителя: убрать «не ошибка», отметить проверенные")
-    c.add_argument("--baseline", help="прошлый report.json: его находки помечаются known и не валят CI")
-    c.add_argument("--summary-md", help="краткая сводка в Markdown, например в $GITHUB_STEP_SUMMARY")
-    c.add_argument("--out", default="report.json", help="куда записать JSON-отчёт")
-    c.add_argument("--html", help="куда записать HTML-отчёт (по умолчанию рядом с JSON)")
-    c.add_argument("--no-html", action="store_true", help="не писать HTML-отчёт")
-    c.add_argument("--only", help="только эти проверки через запятую: " + ", ".join(CHECKS))
+                   help=msg("ensemble_help"))
+    c.add_argument("--decisions", help=msg("decisions_help"))
+    c.add_argument("--baseline", help=msg("baseline_help"))
+    c.add_argument("--summary-md", help=msg("markdown_help"))
+    c.add_argument("--out", default="report.json", help=msg("output_help"))
+    c.add_argument("--html", help=msg("html_help"))
+    c.add_argument("--no-html", action="store_true", help=msg("no_html_help"))
+    c.add_argument("--only", help=msg("only_help") + ", ".join(CHECKS))
     c.add_argument("--fail-on", choices=[*SEVERITIES, "never"], default="never",
-                   help="код выхода 1, если есть находки этой серьёзности или выше (для CI)")
+                   help=msg("fail_help"))
     c.set_defaults(func=cmd_check)
 
-    e = sub.add_parser("export", help="выгрузить строки с контекстом для LLM или переводчика")
+    e = sub.add_parser("export", help=msg("export_help"))
     _add_inputs(e)
-    e.add_argument("--out-dir", required=True, help="папка для пакетов chunk_NN.jsonl и terms.tsv")
-    e.add_argument("--chunk-size", type=int, default=600, help="строк в пакете (600)")
+    e.add_argument("--out-dir", required=True, help=msg("dir_help"))
+    e.add_argument("--chunk-size", type=int, default=600, help=msg("chunk_help"))
     e.set_defaults(func=cmd_export)
 
-    r = sub.add_parser("review", help="страница проверки правок для носителя языка")
+    r = sub.add_parser("review", help=msg("review_help"))
     _add_inputs(r)
-    r.add_argument("--report", required=True, help="report.json от locqa check")
-    r.add_argument("--crosscheck", action="append", help="JSONL второй модели: key, verdict, alternative, comment")
+    r.add_argument("--report", required=True, help=msg("report_help"))
+    r.add_argument("--crosscheck", action="append", help=msg("crosscheck_help"))
     r.add_argument("--control", type=int, default=0,
-                   help="добавить N случайных строк без находок: по ним оценивается доля пропусков")
-    r.add_argument("--out", default="review.html", help="куда записать страницу")
+                   help=msg("control_help"))
+    r.add_argument("--out", default="review.html", help=msg("review_page_help"))
     r.add_argument("--auto-accept", action="store_true",
-                   help="механические правки (скобки плейсхолдеров, латиница и cp1251 в словах, приписки, термины "
-                        "по решениям носителя в глоссарии, строки как уже решённые) собрать в список, который "
-                        "носитель подтверждает разом")
-    r.add_argument("--decisions", help="decisions.json с решениями, принятыми до пересборки страницы: их ключи и "
-                                       "контрольные строки сохраняются, такие же строки получают ту же правку, а "
-                                       "правки, которым противоречит правило или новое решение в глоссарии, "
-                                       "попадают в «Проверить утром»")
-    r.add_argument("--recheck", help="JSON {ключ: {reason, proposal}}: свои вопросы к уже принятым решениям")
+                   help=msg("accept_help"))
+    r.add_argument("--decisions", help=msg("review_state_help"))
+    r.add_argument("--recheck", help=msg("recheck_help"))
     r.set_defaults(func=cmd_review)
 
-    sv = sub.add_parser("serve", help="открыть страницу проверки с сохранением решений на диск")
-    sv.add_argument("--html", default="review.html", help="страница от locqa review (перечитывается при каждом запросе)")
-    sv.add_argument("--state-dir", required=True, help="папка для review_state.json, decisions.json и журнала")
+    sv = sub.add_parser("serve", help=msg("serve_help"))
+    sv.add_argument("--html", default="review.html", help=msg("serve_html_help"))
+    sv.add_argument("--state-dir", required=True, help=msg("state_dir_help"))
     sv.add_argument("--port", type=int, default=8765)
     sv.set_defaults(func=cmd_serve)
 
-    tl = sub.add_parser("translit", help="казахский ARB в латиницу по алфавиту 2021 года и проверка длины")
-    tl.add_argument("--target", required=True, help="казахский ARB на кириллице")
-    tl.add_argument("--out", required=True, help="куда записать ARB на латинице")
-    tl.add_argument("--locale", default="kk_Latn", help="@@locale нового файла (kk_Latn)")
-    tl.add_argument("--report", help="JSON со строками, которые в латинице стали заметно длиннее")
-    tl.add_argument("--ratio", type=float, default=1.15, help="порог удлинения (1.15)")
+    tl = sub.add_parser("translit", help=msg("translit_help"))
+    tl.add_argument("--target", required=True, help=msg("cyrillic_help"))
+    tl.add_argument("--out", required=True, help=msg("latin_help"))
+    tl.add_argument("--locale", default="kk_Latn", help=msg("locale_help"))
+    tl.add_argument("--report", help=msg("length_help"))
+    tl.add_argument("--ratio", type=float, default=1.15, help=msg("ratio_help"))
     tl.set_defaults(func=cmd_translit)
 
-    fc = sub.add_parser("flutter-check", help="собрать пару ARB настоящим flutter gen-l10n")
-    fc.add_argument("--source", required=True, help="шаблонный ARB (template-arb-file)")
-    fc.add_argument("--target", required=True, help="проверяемый ARB")
-    fc.add_argument("--keep", help="собрать проект в этой папке и оставить: там можно самому запустить flutter gen-l10n")
+    fc = sub.add_parser("flutter-check", help=msg("flutter_help"))
+    fc.add_argument("--source", required=True, help=msg("template_help"))
+    fc.add_argument("--target", required=True, help=msg("flutter_target_help"))
+    fc.add_argument("--keep", help=msg("keep_help"))
     fc.set_defaults(func=cmd_flutter_check)
 
-    a = sub.add_parser("apply", help="записать принятые правки в ARB, не трогая остальное")
-    a.add_argument("--source", required=True, help="исходный ARB: по нему вставляются недостающие ключи")
-    a.add_argument("--target", required=True, help="ARB, который исправляем")
-    a.add_argument("--decisions", required=True, help="decisions.json со страницы проверки")
-    a.add_argument("--out", required=True, help="куда записать исправленный ARB")
+    a = sub.add_parser("apply", help=msg("apply_help"))
+    a.add_argument("--source", required=True, help=msg("apply_source_help"))
+    a.add_argument("--target", required=True, help=msg("apply_target_help"))
+    a.add_argument("--decisions", required=True, help=msg("apply_decisions_help"))
+    a.add_argument("--out", required=True, help=msg("fixed_help"))
     a.set_defaults(func=cmd_apply)
+    for command in sub.choices.values():
+        command.add_argument("--lang", choices=("ru", "en"), default=argparse.SUPPRESS, help=msg("language_help"))
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    try:
-        return args.func(args)
-    except (OSError, ValueError) as e:
-        print(f"locqa: {e}", file=sys.stderr)
-        return 2
+    # Choose the UI language before argparse renders --help, on either side of a command.
+    selector = argparse.ArgumentParser(prog="locqa", add_help=False, allow_abbrev=False)
+    selector.add_argument("--lang", choices=("ru", "en"))
+    options, _ = selector.parse_known_args(argv)
+    selected = options.lang or os.getenv("LOCQA_LANG") or "ru"
+    if selected not in ("ru", "en"):
+        selector.error("LOCQA_LANG must be ru or en")
+    with language(selected):
+        args = build_parser().parse_args(argv)
+        try:
+            return args.func(args)
+        except (OSError, ValueError) as e:
+            print(f"locqa: {e}", file=sys.stderr)
+            return 2

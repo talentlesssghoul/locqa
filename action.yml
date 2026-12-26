@@ -16,6 +16,9 @@ inputs:
   fail-on:
     description: high, medium, low или never
     default: high
+  language:
+    description: Language for the report and job summary (ru or en)
+    default: ru
   min-confidence:
     description: Порог уверенности находок
     default: "0.5"
@@ -29,6 +32,7 @@ runs:
       run: pip install --quiet "$GITHUB_ACTION_PATH"
     - shell: bash
       env:
+        LOCQA_LANG: ${{ inputs.language }}
         SOURCE: ${{ inputs.source }}
         TARGET: ${{ inputs.target }}
         GLOSSARY: ${{ inputs.glossary }}

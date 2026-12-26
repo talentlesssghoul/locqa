@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from .align import mine_terms
+from .i18n import msg
 from .model import ISSUE_TYPES, SEVERITIES, Context, Issue, is_message_key
 
 
@@ -75,7 +76,7 @@ def load_findings(paths: list[str | Path], ctx: Context, origin: str) -> list[Is
             if d.get("ok") is True and key in ctx.src:
                 continue  # read and found fine: see covered_keys
             if key not in ctx.src or kind not in ISSUE_TYPES:
-                raise ValueError(f"{path}:{line_no}: неизвестный ключ или тип: {key!r}, {kind!r}")
+                raise ValueError(msg("invalid_finding", path=path, line=line_no, key=key, kind=kind))
             sev = d.get("severity") if d.get("severity") in SEVERITIES else "medium"
             t = ctx.tgt.get(key)
             issues.append(Issue(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from .. import icu, lang
+from ..i18n import current_language, msg
 from ..model import Context, Issue
 from . import check
 
@@ -47,7 +48,7 @@ def same_as_source(ctx: Context):
         if len(ws) == 1 and not ru_hits:
             if unknown:
                 yield Issue(key, "same_as_source", "low", s.raw, t.raw,
-                            f"слово «{ws[0]}» совпадает с русским; может быть заимствованием",
+                            msg("loanword", word=ws[0]),
                             confidence=0.45)
             continue
         if ru_hits and unknown:
@@ -58,12 +59,12 @@ def same_as_source(ctx: Context):
             sev, conf = "medium", 0.6
         else:
             sev, conf = "low", 0.4  # every word is used in other translations: loanwords, names
-        ev = "строка дословно совпадает с русской"
+        ev = msg("matching_source")
         details = []
         if ru_hits:
-            details.append("русские слова: " + ", ".join(dict.fromkeys(ru_hits[:3])))
+            details.append(msg("russian_words") + ", ".join(dict.fromkeys(ru_hits[:3])))
         if unknown:
-            details.append("в других переводах не встречаются: " + ", ".join(dict.fromkeys(unknown[:3])))
+            details.append(msg("unseen_words") + ", ".join(dict.fromkeys(unknown[:3])))
         if details:
             ev += f" ({'; '.join(details)})"
         yield Issue(key, "same_as_source", sev, s.raw, t.raw, ev, confidence=conf)
@@ -95,18 +96,18 @@ def wrong_language(ctx: Context):
             copied = lang.CYRILLIC.search(s.text) and not set(ws) & set(lang.words(s.text))
             if guess == ref.lang or len(ws) >= 3 or copied:
                 yield Issue(key, "wrong_language", "high", s.raw, t.raw,
-                            f"перевод совпадает со строкой из {ref.path.name if ref.path else ref.lang}",
+                            msg("matching_reference", reference=ref.path.name if ref.path else ref.lang),
                             confidence=0.95)
                 break
         else:
             latin_lang = _latin_in_cyrillic(me, s.text, text)
             if latin_lang:
                 # «SUMMER RUSH», «CARBALL LEAGUE»: event logos are often kept in English on purpose.
-                logo = latin_lang == "язык не распознан" and text.isupper()
+                logo = latin_lang == "undetected" and text.isupper()
                 yield Issue(key, "wrong_language", "low" if logo else "high" if len(ws) >= 3 else "medium",
                             s.raw, t.raw,
-                            f"строка целиком латиницей, хотя {me} пишется кириллицей; {latin_lang}"
-                            + ("; возможно, название события оставлено намеренно" if logo else ""),
+                            msg("latin_script", locale=me, guess=msg(latin_lang))
+                            + (msg("intentional_logo") if logo else ""),
                             confidence=0.45 if logo else 0.85 if len(ws) >= 3 else 0.7)
                 continue
             if guess not in ("ru", "uz", "en") or guess == me:
@@ -114,9 +115,9 @@ def wrong_language(ctx: Context):
             # Uzbek Cyrillic shares Қ and Ғ with Kazakh, so Kazakh letters only rule out ru/en.
             if guess != "uz" and (lang.has_kk_letters(text) or len(ws) < 2):
                 continue
-            names = {"ru": "русский", "uz": "узбекский", "en": "английский"}
+            names = {"ru": msg("russian"), "uz": msg("uzbek"), "en": msg("english")}
             yield Issue(key, "wrong_language", "high" if len(ws) >= 3 else "medium",
-                        s.raw, t.raw, f"текст похож на {names[guess]}",
+                        s.raw, t.raw, msg("likely_language", language=names[guess]),
                         confidence=0.8 if len(ws) >= 3 else 0.65)
 
 
@@ -137,12 +138,12 @@ def _latin_in_cyrillic(me: str, source: str, text: str) -> str | None:
     if not lang.CYRILLIC.search(source) or all(w in src_words for w in latin):
         return None  # the source itself is Latin: brand names, «Premium Pass»
     if sum(w in _ROMANCE for w in latin) >= 2:
-        return "похоже на португальский или испанский"
+        return "romance"
     if sum(bool(_UZ_LATIN.search(w)) for w in latin) >= max(1, len(latin) // 2):
-        return "похоже на узбекский"
+        return "maybe_uzbek"
     if any(w in lang.PROFILES["en"].stopwords for w in latin):
-        return "похоже на английский"
-    return "язык не распознан"
+        return "maybe_english"
+    return "undetected"
 
 
 _UI_TOKENS = {
@@ -157,10 +158,10 @@ def ui_kind(ctx: Context, key: str) -> str | None:
     tokens = {t.lower() for t in _KEY_TOKENS.findall(key)}
     hit = tokens & _UI_TOKENS
     if hit:
-        return "ключ похож на " + ("кнопку" if hit & {"button", "btn", "cta", "ok", "cancel", "confirm"}
-                                   else "вкладку" if "tab" in hit else "заголовок или подпись")
+        return msg("key_hint") + (msg("button") if hit & {"button", "btn", "cta", "ok", "cancel", "confirm"}
+                                   else msg("tab") if "tab" in hit else msg("heading"))
     if _UI_DESC.search(ctx.source.description(key)):
-        return "в описании ключа элемент интерфейса"
+        return msg("ui_element")
     return None
 
 
@@ -305,9 +306,9 @@ def case_mismatch(ctx: Context):
             continue
         fixed = follow_case(s.raw, t.raw, proper)
         if fixed:
-            what = {"upper": "заглавными", "cap": "с заглавной", "lower": "со строчной"}[_shape(s.raw.split("\n")[0]) or "cap"]
+            what = {"upper": msg("upper"), "cap": msg("capitalized"), "lower": msg("lower")}[_shape(s.raw.split("\n")[0]) or "cap"]
             yield Issue(key, "case_mismatch", "low", s.raw, t.raw,
-                        f"регистр не как в русском исходнике (там {what}); ориентир — русский", suggestion=fixed,
+                        msg("case", style=what), suggestion=fixed,
                         confidence=0.7)
 
 
@@ -326,8 +327,7 @@ def length_overflow(ctx: Context):
             if n:
                 tail = t.raw[tokens[-n].start():]
                 yield Issue(key, "length_overflow", "high", s.raw, t.raw,
-                            f"{lt} {_chars(lt)} против {ls} в исходнике: в конце приписка «{tail}», "
-                            "такая же есть ещё в нескольких коротких строках",
+                            msg("padding", length=lt, chars=_chars(lt), source=ls, tail=tail),
                             suggestion=t.raw[: tokens[-n].start()].rstrip(), confidence=0.9)
                 continue
         kind = ui_kind(ctx, key)
@@ -338,19 +338,21 @@ def length_overflow(ctx: Context):
         elif kind and ls <= 30 and lt > max(ls * 1.5, ls + 6):
             sev, conf = "low", 0.45  # often just how Kazakh says it: «Внимание» → «Назар аударыңыз»
         elif ls <= 12 and lt >= max(ls * 2.5, ls + 12):
-            sev, conf, kind = "medium", 0.6, "короткая строка интерфейса"
+            sev, conf, kind = "medium", 0.6, msg("short_ui")
         else:
             continue
-        ev = f"{lt} {_chars(lt)} против {ls} в исходнике, {kind}"
+        ev = msg("longer", length=lt, chars=_chars(lt), source=ls, kind=kind)
         if en and key in en.messages:
             le = icu.visible_length(icu.plain_text(icu.parse(en.messages[key]))) if _parses(en.messages[key]) else 0
             if le and lt <= le * 1.2:
                 conf -= 0.15  # the English string is just as long, so the widget may fit it
-                ev += f"; английский тоже {le}"
+                ev += msg("english_length", length=le)
         yield Issue(key, "length_overflow", sev, s.raw, t.raw, ev, confidence=conf)
 
 
 def _chars(n: int) -> str:
+    if current_language() == "en":
+        return "character" if n == 1 else "characters"
     if n % 10 == 1 and n % 100 != 11:
         return "символ"
     if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:

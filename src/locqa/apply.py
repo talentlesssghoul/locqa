@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import icu
 from .arb import Arb
+from .i18n import msg
 
 _TAG = re.compile(r"</?[A-Za-z][\w-]*>")
 
@@ -163,26 +164,26 @@ def preflight(source: Arb, target: Arb, changes: list[Change]) -> list[str]:
     seen = set()
     for ch in changes:
         if ch.key in seen:
-            problems.append(f"{ch.key}: два решения на один ключ")
+            problems.append(msg("duplicate_decision", key=ch.key))
         seen.add(ch.key)
         current = target.messages.get(ch.key)
         if current != ch.original and not (current is None and ch.original in (None, "")):
-            problems.append(f"{ch.key}: перевод изменился после проверки, решение устарело")
+            problems.append(msg("stale_decision", key=ch.key))
         if "x-locqa" in target.meta(ch.key):
-            problems.append(f"{ch.key}: правка уже применена к этому файлу")
+            problems.append(msg("already_applied", key=ch.key))
         if ch.key not in source.messages:
-            problems.append(f"{ch.key}: ключа нет в исходнике")
+            problems.append(msg("source_key_missing", key=ch.key))
             continue
         try:
             want = icu.placeholders(icu.parse(source.messages[ch.key]))
             got = icu.placeholders(icu.parse(ch.value))
         except icu.IcuError as e:
-            problems.append(f"{ch.key}: правка не разбирается как ICU: {e}")
+            problems.append(msg("invalid_edit", key=ch.key, error=e))
             continue
         if want != got:
-            problems.append(f"{ch.key}: в правке плейсхолдеры {sorted(got)} вместо {sorted(want)}")
+            problems.append(msg("invalid_placeholders", key=ch.key, actual=sorted(got), expected=sorted(want)))
         if sorted(_TAG.findall(source.messages[ch.key])) != sorted(_TAG.findall(ch.value)):
-            problems.append(f"{ch.key}: в правке не совпадают теги разметки с исходником")
+            problems.append(msg("invalid_tags", key=ch.key))
     return problems
 
 
@@ -192,17 +193,17 @@ def verify(original: Arb, fixed_text: str, changes: list[Change]) -> list[str]:
     try:
         raw = json.loads(fixed_text, object_pairs_hook=lambda p: p)
     except json.JSONDecodeError as e:
-        return [f"файл не разбирается как JSON: {e}"]
+        return [msg("invalid_json", error=e)]
     fixed = dict(raw)
     want = {c.key: c.value for c in changes}
     for key, value in want.items():
         if fixed.get(key) != value:
-            problems.append(f"{key}: значение не записалось")
+            problems.append(msg("not_written", key=key))
         meta = fixed.get("@" + key)
         meta = dict(meta) if isinstance(meta, list) else meta
         if not (isinstance(meta, dict) and "x-locqa" in meta):
-            problems.append(f"{key}: нет отметки x-locqa")
+            problems.append(msg("missing_stamp", key=key))
     for key, value in original.messages.items():
         if key not in want and fixed.get(key) != value:
-            problems.append(f"{key}: изменился без решения")
+            problems.append(msg("no_decision", key=key))
     return problems
