@@ -52,6 +52,11 @@ def placeholders(ctx: Context):
             continue
         want, got = icu.placeholders(s.nodes), icu.placeholders(t.nodes)
         if want == got:
+            if has_choice:
+                losses = list(icu.branch_losses(s.nodes, t.nodes))
+                if losses:
+                    yield Issue(key, "placeholder_mismatch", "high", s.raw, t.raw,
+                                " · ".join(losses), confidence=0.95)
             continue
         missing, extra = sorted(want - got), sorted(got - want)
         parts = []
@@ -98,14 +103,12 @@ def plurals(ctx: Context):
                             msg("broken_choice", error=t.error), confidence=0.95)
             continue
         got = icu.choice_args(t.nodes)
-        for name, arg in got.items():
-            bad = [sel for sel in arg.options if not icu.is_valid_selector(sel, arg.kind)]
-            if bad:
-                yield Issue(key, "plural_mismatch", "high", s.raw, t.raw,
-                            msg("unknown_forms", name=name, forms=', '.join(bad)), confidence=0.9)
-            elif "other" not in arg.options:
-                yield Issue(key, "plural_mismatch", "high", s.raw, t.raw,
-                            msg("missing_other", name=name, kind=arg.kind), confidence=0.95)
+        for arg in icu.choices(t.nodes):
+            name = arg.name
+            error = icu.choice_error(arg)
+            if error:
+                yield Issue(key, "plural_mismatch", "high", s.raw, t.raw, error,
+                            confidence=0.95 if "other" not in arg.options else 0.9)
             elif name in want and arg.kind != want[name].kind:
                 yield Issue(key, "plural_mismatch", "high", s.raw, t.raw,
                             msg("wrong_kind", name=name, source=want[name].kind, target=arg.kind),

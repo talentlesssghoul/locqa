@@ -108,17 +108,18 @@ def apply_changes(target_path: str | Path, source: Arb, changes: list[Change]) -
 
     for ch in changes:
         pattern = re.compile(_VALUE_LINE.format(key=re.escape(ch.key)))
-        hits = [n for n, line in enumerate(lines) if pattern.match(line.rstrip("\r\n"))]
+        hits = [(n, match) for n, line in enumerate(lines)
+                if (match := pattern.match(line.rstrip("\r\n"))) is not None]
         meta_line = f'"@{ch.key}": {_dumps(_meta_block(ch))},\n'
         if hits:
-            for n in hits:
-                m = pattern.match(lines[n].rstrip("\r\n"))
+            for n, m in hits:
                 lines[n] = f'{m["indent"]}"{ch.key}"{m["sep"]}{_dumps(ch.value)}{m["comma"]}{m["rest"]}\n'
-            indent = pattern.match(lines[hits[-1]].rstrip("\r\n"))["indent"]
-            _attach_meta(lines, ch, hits[-1], indent, meta_line, "@" + ch.key in present)
+            last, original = hits[-1]
+            _attach_meta(lines, ch, last, original["indent"], meta_line, "@" + ch.key in present)
         else:
             anchor = _anchor(lines, source_order, ch.key, present)
-            indent = re.match(r"\s*", lines[anchor]).group(0) if anchor >= 0 else "  "
+            line = lines[anchor]
+            indent = line[:len(line) - len(line.lstrip())]
             _insert_after(lines, max(anchor, 0), [
                 f'{indent}"{ch.key}": {_dumps(ch.value)},\n',
                 indent + meta_line,
@@ -175,13 +176,20 @@ def preflight(source: Arb, target: Arb, changes: list[Change]) -> list[str]:
             problems.append(msg("source_key_missing", key=ch.key))
             continue
         try:
-            want = icu.placeholders(icu.parse(source.messages[ch.key]))
-            got = icu.placeholders(icu.parse(ch.value))
+            src_nodes = icu.parse(source.messages[ch.key])
+            tgt_nodes = icu.parse(ch.value)
         except icu.IcuError as e:
             problems.append(msg("invalid_edit", key=ch.key, error=e))
             continue
+        want, got = icu.placeholders(src_nodes), icu.placeholders(tgt_nodes)
+        for choice in icu.choices(tgt_nodes):
+            if error := icu.choice_error(choice):
+                problems.append(msg("invalid_edit", key=ch.key, error=error))
         if want != got:
             problems.append(msg("invalid_placeholders", key=ch.key, actual=sorted(got), expected=sorted(want)))
+        else:
+            for detail in icu.branch_losses(src_nodes, tgt_nodes):
+                problems.append(msg("invalid_branch", key=ch.key, detail=detail))
         if sorted(_TAG.findall(source.messages[ch.key])) != sorted(_TAG.findall(ch.value)):
             problems.append(msg("invalid_tags", key=ch.key))
     return problems

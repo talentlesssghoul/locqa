@@ -44,6 +44,12 @@ MESSAGES = {
     "missing": ("нет ", "missing "),
     "extra": ("лишние ", "unexpected "),
     "placeholder_diff": ("плейсхолдеры не совпадают с исходником: ", "Placeholder mismatch · "),
+    "branch_missing": ("В ветке {path} нет {names}", "Missing {names} in branch {path}"),
+    "duplicate_selector": (
+        "Форма «{selector}» повторяется в «{name}»",
+        "Duplicate selector “{selector}” in “{name}”",
+    ),
+    "missing_type": ("Не указан тип аргумента «{name}»", "Missing argument type for “{name}”"),
     "broken_choice": ("ICU-форма сломана: {error}", "Invalid ICU choice. {error}"),
     "unknown_forms": ("в «{name}» неизвестные формы: {forms}", "Unknown selectors for “{name}” ({forms})"),
     "missing_other": (
@@ -185,6 +191,7 @@ MESSAGES = {
         "{key}: в правке плейсхолдеры {actual} вместо {expected}",
         "{key} contains {actual} instead of {expected}",
     ),
+    "invalid_branch": ("{key} · {detail}", "{key} · {detail}"),
     "invalid_tags": (
         "{key}: в правке не совпадают теги разметки с исходником",
         "Markup tags in {key} differ from the source",

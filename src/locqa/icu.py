@@ -8,6 +8,8 @@ in Flutter, so quotes are treated as plain text.
 from __future__ import annotations
 
 import re
+from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .i18n import msg
@@ -81,6 +83,8 @@ def _arg(s: str, i: int) -> tuple[Arg, int]:
     if k >= len(s) or s[k] == "{":
         raise IcuError(msg("unclosed_argument", name=name))
     kind = s[j + 1 : k].strip()
+    if not kind:
+        raise IcuError(msg("missing_type", name=name))
     if s[k] == "}":
         return Arg(name, kind), k + 1
 
@@ -102,6 +106,8 @@ def _arg(s: str, i: int) -> tuple[Arg, int]:
             m += 1
         if not selector or m >= len(s) or s[m] != "{":
             raise IcuError(msg("missing_open", selector=selector, name=name))
+        if selector in arg.options:
+            raise IcuError(msg("duplicate_selector", selector=selector, name=name))
         sub, end = _nodes(s, m + 1, top=False)
         arg.options[selector] = sub
         i = end + 1
@@ -121,8 +127,46 @@ def placeholders(nodes: list[Node]) -> set[str]:
 
 
 def choice_args(nodes: list[Node]) -> dict[str, Arg]:
-    """Plural and select arguments by name."""
-    return {a.name: a for a in walk(nodes) if a.kind in ("plural", "select")}
+    """Index choice names. Use choices() when validating individual occurrences."""
+    return {a.name: a for a in choices(nodes)}
+
+
+def choices(nodes: list[Node]) -> Iterator[Arg]:
+    """Yield all choices, even when sibling branches reuse a variable."""
+    return (a for a in walk(nodes) if a.kind in ("plural", "select"))
+
+
+def _direct_choices(nodes: list[Node]) -> dict[tuple[str, str], Arg]:
+    groups: dict[tuple[str, str], list[Arg]] = defaultdict(list)
+    for node in nodes:
+        if isinstance(node, Arg) and node.kind in ("plural", "select"):
+            groups[(node.name, node.kind)].append(node)
+    # The translation may reorder repeated choices. Do not guess their pairing.
+    return {key: group[0] for key, group in groups.items() if len(group) == 1}
+
+
+def branch_losses(
+    source: list[Node], target: list[Node], shared: frozenset[str] = frozenset(), path: tuple[str, ...] = ()
+) -> Iterator[str]:
+    """Compare matching paths without assuming locales use the same plural categories."""
+    translated = _direct_choices(target)
+    for key, original in _direct_choices(source).items():
+        choice = translated.get(key)
+        if choice is None:
+            continue
+        # A translation can factor a value out of the choice into the surrounding text.
+        outside = shared | {choice.name} | placeholders([n for n in target if n is not choice])
+        for selector, expected in original.options.items():
+            if selector not in choice.options:
+                continue
+            actual = choice.options[selector]
+            here = (*path, f"{choice.name}={selector}")
+            missing = placeholders(expected) - placeholders(actual) - outside
+            if missing:
+                names = ", ".join("{" + name + "}" for name in sorted(missing))
+                yield msg("branch_missing", path=" / ".join(here), names=names)
+            else:
+                yield from branch_losses(expected, actual, outside, here)
 
 
 def plain_text(nodes: list[Node]) -> str:
@@ -132,14 +176,24 @@ def plain_text(nodes: list[Node]) -> str:
         if isinstance(n, str):
             out.append(n)
         elif n.options:
-            branch = n.options.get("other") or next(iter(n.options.values()))
+            branch = n.options["other"] if "other" in n.options else next(iter(n.options.values()))
             out.append(plain_text(branch))
         else:
             out.append("{" + n.name + "}")
     return "".join(out)
 
 
-def is_valid_selector(selector: str, kind: str) -> bool:
+def choice_error(arg: Arg) -> str | None:
+    """Validate one choice without deduplicating occurrences by argument name."""
+    bad = [sel for sel in arg.options if not is_valid_selector(sel, arg.kind)]
+    if bad:
+        return msg("unknown_forms", name=arg.name, forms=", ".join(bad))
+    if "other" not in arg.options:
+        return msg("missing_other", name=arg.name, kind=arg.kind)
+    return None
+
+
+def is_valid_selector(selector: str, kind: str | None) -> bool:
     if kind == "plural":
         return selector in PLURAL_CATEGORIES or bool(_EXACT.match(selector))
     return bool(selector)

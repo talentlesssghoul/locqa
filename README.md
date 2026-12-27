@@ -52,6 +52,17 @@ Use `--lang en` before or after the command, or set `LOCQA_LANG=en` for the sess
 | `orthography` | Mixed alphabets inside a word, wrong Kazakh letters, letter case that differs from the source |
 | `machine_translation_suspect` | Wrong meaning. Needs the optional model review or a human |
 
+## A missing name in just one branch
+
+These two messages have the same set of placeholders. Only guests lose their name.
+
+```text
+{role, select, staff{Hi {name}} other{Welcome {name}}}
+{role, select, staff{Сәлем, {name}} other{Қош келдіңіз, name}}
+```
+
+`locqa check --lang en` reports `Missing {name} in branch role=other`. The check pairs explicit matching selectors, follows nested choices and accepts a placeholder moved outside the choice. When a variable controls several choices at the same level, locqa checks each for invalid forms but skips ambiguous branch pairing. The same safeguards run before `locqa apply` writes changes.
+
 ## Add it to CI
 
 ```yaml
