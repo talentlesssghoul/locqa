@@ -13,7 +13,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-_LOCALE_IN_NAME = re.compile(r"_([a-z]{2,3}(?:_[A-Za-z]{2,4})?)\.arb$")
+# language[_Script][_REGION]. Case separates a language from the words before it (`my_app_kk`);
+# an all-lowercase region or script is accepted after a two-letter language only (`app_pt_br`).
+_LOCALE_IN_NAME = re.compile(
+    r"_([a-z]{2}_(?:[a-z]{2}|[a-z]{4})|[a-z]{2,3}(?:_[A-Z][a-z]{3})?(?:_(?:[A-Z]{2}|[0-9]{3}))?)\.arb$"
+)
 
 
 def _pairs_hook(pairs: list[tuple[str, Any]]) -> list[tuple[str, Any]]:
